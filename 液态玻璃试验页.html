@@ -1,0 +1,2190 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0b0f14">
+<title>液态玻璃试验页 · v2.9 高频折射校准</title>
+<style>
+:root {
+  --lab-bg: #0b0f14;
+  --lab-ink: #e7eef6;
+  --lab-ink-2: #9fb0c2;
+  --lab-line: rgba(222, 238, 250, .14);
+  --lab-gold: #d8b86a;
+  --lab-cyan: #8fd6ee;
+  --lab-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --lab-serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --lab-sans: -apple-system, "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  --tint: rgba(7, 13, 20, .06);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; min-height: 100%; background: var(--lab-bg); color: var(--lab-ink); }
+body { font-family: var(--lab-sans); overflow: hidden; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--lab-gold); outline-offset: 2px; }
+
+/* ---------- top bar ---------- */
+.lab-bar {
+  position: fixed; z-index: 40; inset: 0 0 auto 0; height: 58px;
+  display: flex; align-items: center; gap: 14px; padding: 0 16px;
+  background: rgba(8, 12, 17, .78);
+  border-bottom: 1px solid rgba(226, 240, 250, .10);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(18px) saturate(1.2);
+  overflow-x: auto; scrollbar-width: none;
+}
+.lab-bar::-webkit-scrollbar { display: none; }
+.lab-title { display: flex; flex-direction: column; flex: none; line-height: 1.1; margin-right: 4px; }
+.lab-title strong { font-family: var(--lab-serif); font-weight: 500; font-size: 16px; letter-spacing: .08em; }
+.lab-title span { font-family: var(--lab-mono); font-size: 9px; letter-spacing: .14em; color: var(--lab-ink-2); margin-top: 3px; }
+.seg { display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--lab-line); border-radius: 999px; background: rgba(255,255,255,.025); flex: none; }
+.seg button { min-height: 28px; padding: 0 10px; border-radius: 999px; font-family: var(--lab-mono); font-size: 10px; letter-spacing: .04em; color: var(--lab-ink-2); white-space: nowrap; }
+.seg button[aria-pressed="true"] { background: rgba(230, 242, 252, .12); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+.seg button:hover { color: #fff; }
+.seg-label { font-family: var(--lab-mono); font-size: 9px; letter-spacing: .12em; color: var(--lab-ink-2); margin-right: 2px; }
+.status { margin-left: auto; display: flex; align-items: center; gap: 7px; flex: none; font-family: var(--lab-mono); font-size: 9px; letter-spacing: .08em; color: var(--lab-ink-2); }
+.status i { width: 6px; height: 6px; border-radius: 50%; background: #77d69a; box-shadow: 0 0 8px #77d69a; }
+.status.bad i { background: #ef8b6e; box-shadow: 0 0 8px #ef8b6e; }
+
+/* ---------- stage ---------- */
+#stage {
+  position: fixed; inset: 58px 0 0 0; overflow: hidden;
+  background: #0b0f14; isolation: isolate;
+}
+body.clean .lab-bar { display: none; }
+body.clean #stage { inset: 0; }
+#bgCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+.stage-vignette {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 42%, transparent 55%, rgba(0,0,0,.18));
+  mix-blend-mode: multiply;
+}
+.stage-note {
+  position: absolute; z-index: 2; left: 22px; bottom: 18px; max-width: 460px;
+  font-family: var(--lab-mono); font-size: 10px; line-height: 18px; letter-spacing: .03em;
+  color: rgba(235, 246, 255, .58); text-shadow: 0 1px 4px rgba(0,0,0,.6); pointer-events: none;
+}
+.stage-note b { color: rgba(255,255,255,.86); font-weight: 500; }
+
+/* ---------- glass elements ---------- */
+.glass-wrap { position: absolute; z-index: 5; }
+#pillWrap { left: 7%; top: 13%; }
+#barWrap { left: 50%; top: 22%; transform: translateX(-50%); }
+#panelWrap { left: 50%; top: 60%; transform: translate(-50%, -50%); }
+
+.lg {
+  position: relative; display: block; color: #f3fbff;
+  --r: 28px;
+  border-radius: var(--r);
+  box-shadow: 0 28px 60px -30px rgba(0, 0, 0, .66), 0 8px 20px -14px rgba(0, 0, 0, .55);
+  touch-action: none;
+}
+body.drag .lg { cursor: grab; }
+body.drag .lg:active { cursor: grabbing; }
+.lg .lens {
+  position: absolute; inset: 0; z-index: 0; border-radius: inherit; overflow: hidden;
+  clip-path: inset(0 round var(--r));
+  background-color: var(--tint);
+  -webkit-backdrop-filter: var(--hyalite, blur(6px) saturate(1.18));
+  backdrop-filter: var(--hyalite, blur(6px) saturate(1.18));
+  box-shadow: var(--hyalite-edge, none), var(--deco-edge, none);
+  pointer-events: none;
+}
+.lg .content { position: relative; z-index: 1; }
+
+#pill { width: 200px; height: 52px; --r: 999px; display: grid; place-items: center; }
+#pill .content { font-size: 15px; letter-spacing: .14em; }
+#bar { width: 330px; height: 64px; --r: 999px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; text-align: left; }
+#bar .bar-title { display: block; font-size: 15px; line-height: 20px; letter-spacing: .05em; }
+#bar .bar-sub { display: block; font-family: var(--lab-mono); font-size: 9px; line-height: 14px; letter-spacing: .08em; opacity: .68; margin-top: 2px; }
+#bar .bar-mark { font-family: var(--lab-mono); font-size: 10px; opacity: .55; letter-spacing: .1em; }
+
+#panel { width: 340px; height: 420px; --r: 28px; padding: 22px 22px 18px; overflow: hidden; }
+#panel .panel-kicker { font-family: var(--lab-mono); font-size: 9px; letter-spacing: .16em; opacity: .58; margin-bottom: 10px; }
+#panel h2 { margin: 0; font-family: var(--lab-serif); font-size: 34px; line-height: 42px; font-weight: 400; letter-spacing: .10em; }
+#panel .panel-en { font-family: Georgia, serif; font-size: 11px; letter-spacing: .12em; opacity: .56; margin-top: 4px; }
+#panel .rule { height: 1px; background: currentColor; opacity: .18; margin: 16px 0; }
+#panel .core { font-size: 14px; line-height: 25px; margin: 0 0 10px; }
+#panel p { font-size: 12px; line-height: 22px; margin: 0 0 9px; opacity: .94; }
+#stage[data-bg="D"] #panel p, #stage[data-bg="D"] #panel .panel-en, #stage[data-bg="D"] #panel .rule { display: none; }
+#stage[data-bg="D"] #panel .panel-kicker::after { content: " · REFRACTED TEXT BELOW"; }
+#panel .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+#panel .chips span { border: 1px solid currentColor; border-radius: 999px; padding: 2px 8px; font-size: 10px; line-height: 16px; opacity: .62; }
+#panel .panel-foot { position: absolute; left: 22px; right: 22px; bottom: 16px; display: flex; justify-content: space-between; font-family: var(--lab-mono); font-size: 8px; letter-spacing: .12em; opacity: .42; }
+
+.dim {
+  display: block; margin-top: 10px; text-align: center;
+  font-family: var(--lab-mono); font-size: 9px; letter-spacing: .12em;
+  color: rgba(235, 246, 255, .52); text-shadow: 0 1px 4px rgba(0,0,0,.65);
+}
+#pillWrap .dim, #barWrap .dim { margin-top: 9px; }
+#panelWrap .dim { margin-top: 12px; }
+
+/* text ink follows the backdrop, not the optics */
+#stage[data-ink="dark"] .lg { color: #0b1722; text-shadow: 0 1px 0 rgba(255,255,255,.20); }
+#stage[data-ink="dark"] .dim { color: rgba(12, 28, 42, .62); text-shadow: 0 1px 0 rgba(255,255,255,.25); }
+#stage[data-ink="light"] .lg { color: #f3fbff; text-shadow: 0 1px 3px rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.18); }
+#stage[data-ink="mixed"] .lg { color: #fff; text-shadow: 0 1px 2px #000, 0 0 10px rgba(0,0,0,.8); }
+#stage[data-ink="mixed"] .dim { color: rgba(255,255,255,.72); text-shadow: 0 1px 3px #000; }
+#stage .lg.ink-dark { color: #08131d; text-shadow: 0 1px 0 rgba(255,255,255,.42), 0 0 10px rgba(255,255,255,.30); }
+#stage[data-bg="D"] .lg.ink-dark { text-shadow: 0 0 2px #fff, 0 0 7px rgba(255,255,255,.92); }
+#stage .lg.ink-light { color: #f6fcff; text-shadow: 0 1px 2px rgba(0,0,0,.88), 0 2px 12px rgba(0,0,0,.66), 0 0 20px rgba(0,0,0,.36); }
+#stage .lg.ink-mixed { color: #fff; text-shadow: 0 1px 2px #000, 0 0 10px rgba(0,0,0,.85); }
+
+/* decorative CSS stroke ablation */
+#stage[data-deco="full"] {
+  --deco-edge: inset 1px 0 0 rgba(0, 255, 255, .15), inset -1px 0 0 rgba(255, 0, 255, .11), inset 0 1px 0 rgba(238, 248, 255, .50), inset 0 -1px 0 rgba(0, 12, 26, .44);
+}
+#stage[data-deco="weak"] {
+  --deco-edge: inset 0 .5px 0 rgba(240, 250, 255, .04), inset 0 -.5px 0 rgba(0, 8, 18, .07);
+}
+#stage[data-deco="off"] { --deco-edge: none; }
+
+/* focus ring is independent of the decorative stroke */
+.lg:focus-visible { outline: 2px solid var(--lab-gold); outline-offset: 5px; }
+.lg.show-focus { outline: 2px solid var(--lab-gold); outline-offset: 5px; }
+#pill:focus-visible { outline-offset: 6px; }
+
+/* fallback is explicit, not a claim of the same effect */
+body.no-refraction .lg .lens {
+  -webkit-backdrop-filter: blur(7px) saturate(1.1);
+  backdrop-filter: blur(7px) saturate(1.1);
+  background-color: rgba(9, 16, 24, .86);
+}
+body.no-refraction #stage[data-ink="dark"] .lg { color: #eaf4fb; text-shadow: 0 1px 3px rgba(0,0,0,.55); }
+body.reduced-transparency .lg .lens {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  background-color: rgba(10, 17, 25, .92);
+  box-shadow: none;
+}
+body.reduced-transparency #stage[data-ink="dark"] .lg { color: #eaf4fb; text-shadow: 0 1px 3px rgba(0,0,0,.55); }
+
+.low-badge {
+  display: none; position: absolute; z-index: 6; top: 14px; right: 14px;
+  font-family: var(--lab-mono); font-size: 9px; letter-spacing: .12em;
+  color: #ffd9a0; border: 1px solid rgba(255, 190, 110, .32);
+  background: rgba(20, 12, 4, .45); border-radius: 999px; padding: 4px 9px;
+}
+body.low .low-badge { display: block; }
+
+/* ---------- controls ---------- */
+.controls {
+  position: fixed; z-index: 50; top: 70px; right: 16px; bottom: 16px; width: 306px;
+  padding: 14px 14px 18px; overflow-y: auto; overscroll-behavior: contain;
+  background: rgba(8, 12, 17, .80);
+  border: 1px solid rgba(225, 240, 252, .12); border-radius: 18px;
+  -webkit-backdrop-filter: blur(20px) saturate(1.2); backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow: 0 30px 80px -30px rgba(0,0,0,.8);
+  scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.18) transparent;
+  transition: opacity .2s ease, transform .2s ease;
+}
+body.clean .controls { opacity: 0; transform: translateX(16px); pointer-events: none; }
+.controls.hidden { display: none; }
+.controls h3 { font-family: var(--lab-serif); font-size: 14px; font-weight: 500; letter-spacing: .08em; margin: 0 0 8px; }
+.controls .hint { font-size: 10px; line-height: 16px; color: var(--lab-ink-2); margin: 0 0 12px; }
+.controls details { border-top: 1px solid var(--lab-line); padding: 10px 0 6px; }
+.controls summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; font-family: var(--lab-mono); font-size: 10px; letter-spacing: .08em; color: #dfeaf4; }
+.controls summary::-webkit-details-marker { display: none; }
+.controls summary::after { content: "+"; color: var(--lab-ink-2); }
+.controls details[open] summary::after { content: "−"; }
+.row { display: grid; grid-template-columns: 1fr 42px; gap: 8px; align-items: center; margin: 9px 0 2px; }
+.row label { font-size: 10px; color: var(--lab-ink-2); line-height: 14px; letter-spacing: .02em; }
+.row output { font-family: var(--lab-mono); font-size: 9px; text-align: right; color: #cfe3f2; }
+.row input[type="range"] { grid-column: 1 / -1; width: 100%; height: 18px; margin: 0; accent-color: #9fd9ee; }
+.row .sub { grid-column: 1 / -1; font-size: 9px; line-height: 13px; color: rgba(170,190,205,.62); margin-top: -2px; }
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 8px 0; font-size: 10px; color: var(--lab-ink-2); }
+.switch input { width: 32px; height: 18px; accent-color: #9fd9ee; }
+.controls .actions { display: flex; gap: 6px; margin: 12px 0 8px; }
+.controls .actions button { flex: 1; min-height: 30px; border: 1px solid var(--lab-line); border-radius: 8px; font-family: var(--lab-mono); font-size: 9px; letter-spacing: .06em; color: var(--lab-ink-2); }
+.controls .actions button:hover { color: #fff; border-color: rgba(255,255,255,.3); }
+#readout { margin: 8px 0 0; padding: 8px; border-radius: 8px; background: rgba(0,0,0,.28); font-family: var(--lab-mono); font-size: 8.5px; line-height: 14px; color: #9fd6c9; white-space: pre-wrap; }
+.controls code, .stage-note code { font-family: var(--lab-mono); font-size: .92em; color: #cfe9f7; background: rgba(255,255,255,.06); padding: 0 3px; border-radius: 3px; }
+.ablate-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin: 8px 0 4px; }
+.ablate-grid button { min-height: 27px; border: 1px solid var(--lab-line); border-radius: 7px; font-family: var(--lab-mono); font-size: 9px; letter-spacing: .03em; color: var(--lab-ink-2); }
+.ablate-grid button:hover { color: #fff; border-color: rgba(255,255,255,.32); }
+.ablate-grid button:last-child { grid-column: 1 / -1; color: #d9edf8; }
+.panel-toggle { display: none; }
+
+@media (max-width: 920px) {
+  .lab-title span { display: none; }
+  .controls { top: auto; left: 10px; right: 10px; bottom: 10px; width: auto; max-height: 46dvh; }
+  #pillWrap { left: 6%; top: 11%; }
+  #barWrap { top: 21%; }
+  #panelWrap { top: 60%; }
+  .panel-toggle { display: inline-flex; }
+}
+@media (max-width: 520px) {
+  .lab-bar { height: 52px; gap: 8px; padding: 0 10px; }
+  #stage { inset: 52px 0 0 0; }
+  body.clean #stage { inset: 0; }
+  .lab-title strong { font-size: 14px; }
+  .seg button { padding: 0 7px; font-size: 9px; }
+  #pillWrap { left: 5%; top: 10%; }
+  #bar { width: 306px; height: 60px; }
+  #barWrap { top: 20%; }
+  #panel { width: 316px; height: 396px; }
+  #panelWrap { top: 61%; }
+  #panel h2 { font-size: 30px; }
+  .controls { max-height: 50dvh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+
+</style>
+</head>
+<header class="lab-bar">
+  <div class="lab-title"><strong>液态玻璃试验页</strong><span>HYALITE 0.6 · BODY REFRACTION</span></div>
+
+  <div class="seg" role="group" aria-label="消融模式">
+    <span class="seg-label">MODE</span>
+    <button data-mode="legacy" aria-pressed="false">1 原始</button>
+    <button data-mode="refract" aria-pressed="false">2 折射</button>
+    <button data-mode="light" aria-pressed="false">3 光影</button>
+    <button data-mode="full" aria-pressed="true">4 完整</button>
+    <button data-mode="nodeco" aria-pressed="false">5 无描边</button>
+  </div>
+
+  <div class="seg" role="group" aria-label="测试背景">
+    <span class="seg-label">BG</span>
+    <button data-bg="A" aria-pressed="true">A 浅蓝山</button>
+    <button data-bg="B" aria-pressed="false">B 深海</button>
+    <button data-bg="C" aria-pressed="false">C 近黑</button>
+    <button data-bg="D" aria-pressed="false">D 高对比</button>
+    <button data-bg="E" aria-pressed="false">E 同心波纹</button>
+    <button data-bg="W" aria-pressed="false">W 壁纸</button>
+  </div>
+
+  <div class="seg" role="group" aria-label="CSS 装饰描边">
+    <span class="seg-label">DECO</span>
+    <button data-deco="full" aria-pressed="false">A 保留</button>
+    <button data-deco="weak" aria-pressed="true">C 极弱</button>
+    <button data-deco="off" aria-pressed="false">B 关闭</button>
+  </div>
+
+  <div class="seg" role="group" aria-label="辅助">
+    <button id="lowToggle" aria-pressed="false">LOW-POWER</button>
+    <button id="dragToggle" aria-pressed="false">拖动</button>
+    <button id="focusTest">焦点</button>
+    <button id="cleanToggle">干净视图</button>
+  </div>
+
+  <div class="status" id="status"><i></i><span>CHECKING</span></div>
+</header>
+
+<main id="stage" data-bg="A" data-deco="weak" data-ink="dark">
+  <canvas id="bgCanvas" aria-hidden="true"></canvas>
+  <div class="stage-vignette" aria-hidden="true"></div>
+
+  <div class="glass-wrap" id="pillWrap">
+    <button class="lg" id="pill" aria-label="开始"><i class="lens" aria-hidden="true"></i><span class="content">开始</span></button>
+    <span class="dim">200 × 52 · CAPSULE</span>
+  </div>
+
+  <div class="glass-wrap" id="barWrap">
+    <div class="lg" id="bar" tabindex="0" role="group" aria-label="牌阵信息">
+      <i class="lens" aria-hidden="true"></i>
+      <div class="content">
+        <div><span class="bar-title">凯尔特十字</span><span class="bar-sub">十张牌 · 过去 / 现在 / 未来</span></div>
+      </div>
+      <div class="content bar-mark" aria-hidden="true">330 × 64</div>
+    </div>
+    <span class="dim">330 × 64 · RAIL</span>
+  </div>
+
+  <div class="glass-wrap" id="panelWrap">
+    <section class="lg" id="panel" tabindex="0" aria-label="牌义面板">
+      <i class="lens" aria-hidden="true"></i>
+      <div class="content">
+        <div class="panel-kicker">ARCANA · XVIII</div>
+        <h2>月亮</h2>
+        <div class="panel-en">THE MOON</div>
+        <div class="rule"></div>
+        <p class="core">你看见的不是答案，而是潮汐。</p>
+        <p>玻璃内部应当把背景的细波纹一起弯折，而不只是边缘发亮。中央较弱，内侧过渡区可见，靠近边缘更明显。</p>
+        <p>文字始终是原生 DOM，位于玻璃光学层上方，不参与折射。</p>
+        <div class="chips"><span>直觉</span><span>暗涌</span><span>未明</span><span>梦</span></div>
+      </div>
+      <div class="panel-foot"><span>340 × 420 · PANEL</span><span>DOM TEXT / ABOVE GLASS</span></div>
+    </section>
+    <span class="dim">340 × 420 · SURFACE</span>
+  </div>
+
+  <div class="stage-note" id="stageNote">
+    <b>同一套材质</b> · 切换背景只改变背景与文字墨色，不改变玻璃光学参数。拖动玻璃可检查折射内容是否与当前位置的背景对齐。E 是同心波纹校准背景；控制台可 <code>await __setWallpaper(dataURI)</code> 注入真实壁纸。按 H / Esc 退出干净视图。
+  </div>
+  <div class="low-badge">LOW-POWER</div>
+</main>
+
+<aside class="controls" id="controls" aria-label="材质参数">
+  <h3>独立材质参数</h3>
+  <p class="hint">六层分别可关。滑块作用于三种尺寸；bevel / body / soft / shade 的“宽度”按各自短边比例计算。</p>
+
+  <details open="">
+    <summary>01 · 内部折射 bodyRefraction</summary>
+    <div class="row"><label for="bodyRefraction">强度（短边比例）</label><output id="bodyRefractionOut">6.0%</output>
+      <input type="range" id="bodyRefraction" min="0" max="0.18" step="0.002" value="0.06"></div>
+    <div class="row"><label for="bodyTilt">轻微楔形 tilt</label><output id="bodyTiltOut">0.16</output>
+      <input type="range" id="bodyTilt" min="0" max="1" step="0.01" value="0.16"></div>
+    <div class="row"><label for="bodyScale">曲面尺度 scale</label><output id="bodyScaleOut">1.00</output>
+      <input type="range" id="bodyScale" min="0.4" max="2" step="0.01" value="1"></div>
+    <div class="switch"><span>边缘折射 edgeRefraction</span><input type="checkbox" id="edgeRefraction" checked=""></div>
+  </details>
+
+  <details>
+    <summary>02 · 柔软倒角 bevelSurface</summary>
+    <div class="row"><label for="bevelRatio">bevel / 短边</label><output id="bevelRatioOut">30%</output>
+      <input type="range" id="bevelRatio" min="0.02" max="0.44" step="0.005" value="0.30"></div>
+    <div class="row"><label for="thicknessRatio">厚度 / 短边</label><output id="thicknessRatioOut">80%</output>
+      <input type="range" id="thicknessRatio" min="0.1" max="1.2" step="0.01" value="0.8"></div>
+    <div class="row"><label for="slope">slope 上限</label><output id="slopeOut">0.90</output>
+      <input type="range" id="slope" min="0.2" max="1.4" step="0.01" value="0.9"></div>
+    <div class="row"><label for="shape">截面 shape</label><output id="shapeOut">squircle</output>
+      <select id="shape" style="grid-column:1/-1;height:26px;border-radius:6px;background:#111a23;border:1px solid var(--lab-line);color:#dfeaf4;font-size:10px;padding:0 6px">
+        <option value="squircle" selected="">squircle</option><option value="circle">circle</option><option value="lip">lip</option>
+      </select></div>
+  </details>
+
+  <details>
+    <summary>03 · 宽柔高光 softHighlight</summary>
+    <div class="row"><label for="softHighlight">强度</label><output id="softHighlightOut">0.35</output>
+      <input type="range" id="softHighlight" min="0" max="1.2" step="0.01" value="0.35"></div>
+    <div class="row"><label for="softWidth">向内宽度 / 短边</label><output id="softWidthOut">38%</output>
+      <input type="range" id="softWidth" min="0.05" max="1" step="0.01" value="0.38"></div>
+  </details>
+
+  <details>
+    <summary>04 · 局部镜面 specularLine</summary>
+    <div class="row"><label for="specularLine">强度</label><output id="specularLineOut">3.00</output>
+      <input type="range" id="specularLine" min="0" max="4" step="0.01" value="3"></div>
+    <div class="row"><label for="specularWidth">线宽 px</label><output id="specularWidthOut">2.4</output>
+      <input type="range" id="specularWidth" min="0.4" max="8" step="0.1" value="2.4"></div>
+    <div class="row"><label for="specularSharp">角度收束</label><output id="specularSharpOut">36</output>
+      <input type="range" id="specularSharp" min="6" max="90" step="1" value="36"></div>
+  </details>
+
+  <details>
+    <summary>05 · 暗边与吸收 shadeAbsorption</summary>
+    <div class="row"><label for="shadeAbsorption">内部暗边强度</label><output id="shadeAbsorptionOut">0.88</output>
+      <input type="range" id="shadeAbsorption" min="0" max="1.5" step="0.01" value="0.88"></div>
+    <div class="row"><label for="shadeWidthPx">暗边宽度 px</label><output id="shadeWidthPxOut">14.0px</output>
+      <input type="range" id="shadeWidthPx" min="4" max="30" step="0.5" value="14"></div>
+    <div class="row"><label for="shadePower">暗边幂</label><output id="shadePowerOut">2.6</output>
+      <input type="range" id="shadePower" min="0.5" max="6" step="0.1" value="2.6"></div>
+    <div class="row"><label for="shadeMax">暗边上限</label><output id="shadeMaxOut">0.84</output>
+      <input type="range" id="shadeMax" min="0.2" max="0.95" step="0.01" value="0.84"></div>
+    <div class="row"><label for="shade">边缘 Fresnel 吸收</label><output id="shadeOut">0.24</output>
+      <input type="range" id="shade" min="0" max="1" step="0.01" value="0.24"></div>
+  </details>
+
+  <details>
+    <summary>06 · 清透染色 tintAndInk</summary>
+    <div class="row"><label for="tint">染色 alpha</label><output id="tintOut">0.060</output>
+      <input type="range" id="tint" min="0" max="0.18" step="0.002" value="0.06"></div>
+    <div class="row"><label for="blur">前置模糊 blur px</label><output id="blurOut">0.10</output>
+      <input type="range" id="blur" min="0" max="1.2" step="0.01" value="0.10"></div>
+    <div class="row"><label for="postBlur">边缘后置模糊 px（中心 0）</label><output id="postBlurOut">0.90</output>
+      <input type="range" id="postBlur" min="0" max="1.2" step="0.01" value="0.9"></div>
+    <div class="row"><label for="dispersion">边缘色散 px（中心 0）</label><output id="dispersionOut">0.38</output>
+      <input type="range" id="dispersion" min="0" max="1.2" step="0.01" value="0.38"></div>
+    <div class="row"><label for="quality">map quality（0.3–2）</label><output id="qualityOut">1.00</output>
+      <input type="range" id="quality" min="0.3" max="2" step="0.05" value="1"></div>
+  </details>
+
+  <details>
+    <summary>07 · 边缘辅助与光源</summary>
+    <div class="row"><label for="edge">CSS 引擎边 strength</label><output id="edgeOut">0.14</output>
+      <input type="range" id="edge" min="0" max="1" step="0.01" value="0.14"></div>
+    <div class="row"><label for="rim">边缘 glow / spec</label><output id="rimOut">0.30</output>
+      <input type="range" id="rim" min="0" max="1.5" step="0.01" value="0.3"></div>
+    <div class="row"><label for="edgeW">edgeW px</label><output id="edgeWOut">2.5</output>
+      <input type="range" id="edgeW" min="1" max="12" step="0.1" value="2.5"></div>
+    <div class="row"><label for="light">光源角度</label><output id="lightOut">-42°</output>
+      <input type="range" id="light" min="-180" max="180" step="1" value="-42"></div>
+  </details>
+
+  <details open>
+    <summary>08 · 校准与消融</summary>
+    <p class="hint" style="margin:8px 0 4px">控制台可执行 <code>await __setWallpaper(dataURI)</code> 注入真实壁纸；只接受 data:/blob:，不改变主文件背景。</p>
+    <div class="ablate-grid">
+      <button data-ablate="postBlur">关 postBlur</button>
+      <button data-ablate="dispersion">关 dispersion</button>
+      <button data-ablate="specular">关 specular</button>
+      <button data-ablate="shade">关 shade</button>
+      <button data-ablate="all">全开</button>
+    </div>
+  </details>
+
+  <div class="actions"><button id="reset">重置</button><button id="copyParams">复制参数</button><button id="rtToggle">不透明降级</button></div>
+  <pre id="readout">waiting…</pre>
+</aside>
+
+<script>
+/*!
+ * Hyalite 0.7.0-body — continuous body refraction + v2.9 high-frequency edge tuning.
+ * Derived from hyalite v0.5.0 · MIT © 2026 VII-Cae (VII)
+ * https://github.com/VII-Cae/hyalite--liquid-glass
+ *
+ * v0.5.0 treated the element as a slab with a bevelled edge: displacement existed only while
+ * depth < bevel. This build adds a second, low-frequency displacement field over the whole body
+ * (a smooth elliptical dome plus a slight wedge), then normalises the *combined* field before it
+ * is written to the displacement map. It also adds independent soft-highlight, local-specular and
+ * absorption layers through a second "light" map, so those no longer have to hide inside the
+ * signed edge profile.
+ *
+ * Changes remain under the same MIT licence. The original edge-lens maths is kept verbatim where
+ * possible. If `bodyRefraction` is 0 the engine falls back to the old edge-only two-pass path.
+ *
+ * Usage:
+ *   CSS  .lens { backdrop-filter: var(--hyalite, blur(6px));
+ *                box-shadow: var(--hyalite-edge, none), <weak CSS deco>; }
+ *   JS   Hyalite.watch(root, '.glass', { bevelRatio: .3, bodyRefraction: .06, ... })
+ *
+ * Options (map-affecting unless marked):
+ *   bevel / bevelRatio        bevel px, or share of the short side (default .30)
+ *   thickness / thicknessRatio slab thickness below the bevel (default .80 of short side)
+ *   slope                     cap on edge displacement decay, px/px (<= 1 stays invertible)
+ *   shape                     'circle' | 'squircle' | 'lip'
+ *   bodyRefraction            body field strength as a share of the short side (0 disables)
+ *   bodyTilt                  small wedge, as a share of the body displacement
+ *   bodyScale                 broadens (>) or tightens (<) the dome
+ *   softHighlight             broad Fresnel sheen, 0..1.5
+ *   softWidth                 inward reach of that sheen, share of the short side
+ *   specularLine              local specular arc, 0..1.5
+ *   specularWidth             px width of the specular band
+ *   specularSharp             angular tightness of the specular arc
+ *   shadeAbsorption           body shadow strength, 0..1.5
+ *   shadeWidth                inward reach of the body shadow, share of the short side
+ *   rim / edgeW / shade       legacy edge glow, its px window, and the edge's Fresnel loss
+ *   light                     light direction, degrees; 0 = above, positive = clockwise
+ *   blur                      backdrop blur before displacement, px
+ *   postBlur                  small blur after displacement (smooths Chromium's nearest sampler)
+ *   dispersion                channel separation, px
+ *   smooth                    two-pass ring blur, only when bodyRefraction is 0
+ *   edge                      CSS-written directional rim strength, 0..2
+ *   quality                   map resolution multiplier (low-power uses < 1)
+ *   self                      displacement only, no blur / shade / light
+ */
+(function (root) {
+  'use strict';
+  if (root.Hyalite) return;
+
+  const VAR = '--hyalite', VAR_EDGE = '--hyalite-edge';
+  const N_GLASS = 1.5;
+
+  const DEFAULTS = {
+    bevel: 0, bevelRatio: 0.30, bevelCap: 42,
+    thickness: 0, thicknessRatio: 0.50, thicknessCap: 100,
+    slope: 0.62, shape: 'squircle', edgeRefraction: 1, edgePinch: 0.15,
+    bodyRefraction: 0.08, bodyTilt: 0.40, bodyScale: 1, bodyCap: 20,
+    softHighlight: 0.58, softWidth: 0.40,
+    specularLine: 3.00, specularWidth: 2.4, specularSharp: 6,
+    shadeAbsorption: 0.88, shadeWidth: 0.42, shadeWidthPx: 14, shadePower: 2.6, shadeMax: 0.84,
+    rim: 0.18, edgeW: 2.4, shade: 0.28,
+    light: -42, blur: 0.10, postBlur: 0.90, dispersion: 0.38, smooth: 0,
+    edge: 0, quality: 1, tint: 0.08, materialize: 0, settle: 0, self: false
+  };
+  const LIMITS = {
+    bevel: [0, 400], bevelRatio: [0, 0.5], bevelCap: [8, 160],
+    thickness: [0, 400], thicknessRatio: [0, 1.5], thicknessCap: [10, 300],
+    slope: [0.2, 1.6], edgeRefraction: [0, 1], edgePinch: [0, 0.5],
+    bodyRefraction: [0, 0.2], bodyTilt: [0, 1], bodyScale: [0.4, 2], bodyCap: [0, 60],
+    softHighlight: [0, 1.5], softWidth: [0.03, 1.5],
+    specularLine: [0, 4], specularWidth: [0.4, 20], specularSharp: [4, 120],
+    shadeAbsorption: [0, 1.5], shadeWidth: [0.03, 1.5], shadeWidthPx: [4, 60],
+    shadePower: [0.5, 6], shadeMax: [0.2, 0.95],
+    rim: [0, 2], edgeW: [0.5, 20], shade: [0, 1.2],
+    light: [-180, 180], blur: [0, 2], postBlur: [0, 1.5], dispersion: [0, 4], smooth: [0, 4],
+    edge: [0, 2], quality: [0.3, 2], tint: [0, 0.3], materialize: [0, 10000], settle: [0, 10000]
+  };
+  const SHAPES = ['circle', 'squircle', 'lip'];
+  const ABSORB = 0.50 / 0.46;
+  const GLOW = 0.40 / 1.76;
+  const SHARP = 44;
+  const LIP = 0.3;
+  const AA_SLOPE = 0.3;
+  const LIVE_MIN_MS = 90;
+  const MAX_MAP_PX = 900000;
+  const LIGHT_SCALE = 1.5;
+  const MAX_LIGHT_PX = 1600000;
+  const QZ = 1.02, QZ_MIN = 64;
+  const LOG_QZ = Math.log(QZ);
+  const MAX_IDLE_MAPS = 24;
+
+  let host = null;
+  let seq = 0, optsGen = 0, lastInfo = null;
+  const filters = new Map();
+  const maps = new Map();
+  const idleMaps = new Map();
+  const bound = new Map();
+  const watchers = new Set();
+
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const smoothstep = (a, b, x) => {
+    const t = clamp((x - a) / (b - a || 1e-6), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const lightOf = (deg) => { const a = deg * Math.PI / 180; return [Math.sin(a), -Math.cos(a)]; };
+  const qz = (v) => v <= QZ_MIN ? v : Math.max(v, Math.ceil(Math.pow(QZ, Math.ceil(Math.log(v) / LOG_QZ - 1e-9))));
+
+  function sanitize(o) {
+    const s = Object.assign({}, o);
+    for (const k in LIMITS) if (k in s) {
+      const v = +s[k], lim = LIMITS[k];
+      s[k] = Number.isFinite(v) ? clamp(v, lim[0], lim[1]) : DEFAULTS[k];
+    }
+    if ('self' in s) s.self = !!s.self;
+    if ('shape' in s && SHAPES.indexOf(s.shape) < 0) s.shape = DEFAULTS.shape;
+    return s;
+  }
+
+  function ensureHost() {
+    if (host) return host;
+    host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+    document.body.appendChild(host);
+    return host;
+  }
+
+  function makeSDF(W, H, r) {
+    const cx = W / 2, cy = H / 2;
+    return (x, y) => {
+      const dx = x - cx, dy = y - cy;
+      const R = dx < 0 ? (dy < 0 ? r[0] : r[3]) : (dy < 0 ? r[1] : r[2]);
+      const qx = Math.abs(dx) - (W / 2 - R), qy = Math.abs(dy) - (H / 2 - R);
+      const ox = Math.max(qx, 0), oy = Math.max(qy, 0);
+      return Math.min(Math.max(qx, qy), 0) + Math.hypot(ox, oy) - R;
+    };
+  }
+
+  const Hc = (t) => Math.sqrt(Math.max(0, 1 - (1 - t) * (1 - t)));
+  const Hs = (t) => Math.pow(Math.max(0, 1 - Math.pow(1 - t, 4)), 0.25);
+  function heightFn(shape) {
+    if (shape !== 'lip') return shape === 'squircle' ? Hs : Hc;
+    return (t) => Hc(t) + LIP * Math.pow(Math.sin(Math.PI * t), 2) * Math.cos(Math.PI * t);
+  }
+  function fresnel(a) {
+    a = Math.abs(a);
+    const st = Math.sin(a) / N_GLASS;
+    if (st >= 1) return 1;
+    if (a < 1e-4) return 0.04;
+    const b = Math.asin(st);
+    const rs = Math.sin(a - b) / Math.sin(a + b), rp = Math.tan(a - b) / Math.tan(a + b);
+    return Math.min(1, (rs * rs + rp * rp) / 2);
+  }
+  function profile(d, B, T0, H) {
+    const x = clamp(d / B, 0, 1), e = 1e-3;
+    const x1 = Math.min(1, x + e), x0 = Math.max(0, x - e);
+    const alpha = Math.atan((H(x1) - H(x0)) / (x1 - x0));
+    const beta = Math.sign(alpha) * Math.asin(Math.min(1, Math.sin(Math.abs(alpha)) / N_GLASS));
+    return { disp: (T0 + B * Hc(x)) * Math.tan(alpha - beta), alpha };
+  }
+
+  /* Build two maps:
+     · displacement PNG — R/G = combined offset / maxd, B = absorption (0 = none)
+     · light PNG        — R = broad sheen, G = local specular, A = 255
+     Both are stretched over the element's box by feImage. */
+  function buildMap(W, H, radii, o) {
+    const short = Math.min(W, H);
+    const B = Math.max(2, Math.min(
+      short / 2 - 1,
+      o.bevel > 0 ? o.bevel : o.bevelRatio * short,
+      o.bevelCap
+    ));
+    const T0 = Math.max(0, Math.min(
+      o.thickness > 0 ? o.thickness : o.thicknessRatio * short,
+      o.thicknessCap
+    ));
+    const Hf = heightFn(o.shape);
+
+    /* Finer table sampling keeps the innermost edge gradient from being rounded away. */
+    const STEP = 0.2, N = Math.ceil(B / STEP);
+    const tab = new Float64Array(N + 1); tab[N] = 0;
+    for (let i = N - 1; i >= 0; i--) {
+      tab[i] = Math.min(profile(i * STEP, B, T0, Hf).disp, tab[i + 1] + o.slope * STEP);
+    }
+    const lerp = (t, d) => {
+      const f = Math.min(N - 1e-6, Math.max(0, d) / STEP), i = Math.floor(f), u = f - i;
+      return t[i] * (1 - u) + t[i + 1] * u;
+    };
+    const mAt = (d) => lerp(tab, d);
+
+    const bodyPx = Math.max(0, Math.min(o.bodyRefraction * short, o.bodyCap));
+    const tiltPx = bodyPx * o.bodyTilt;
+    const softW = Math.max(1, o.softWidth * short);
+    const shadeW = Math.max(4, o.shadeWidthPx);
+    const specW = Math.max(0.4, o.specularWidth);
+    const L2 = lightOf(o.light);
+    let l3x = L2[0] * 0.78, l3y = L2[1] * 0.78, l3z = 0.62;
+    const l3l = Math.hypot(l3x, l3y, l3z) || 1;
+    l3x /= l3l; l3y /= l3l; l3z /= l3l;
+
+    const sdf = makeSDF(W, H, radii);
+    const cap = short / 2 - 0.5;
+    const sdfDir = makeSDF(W, H, radii.map((R) => Math.min(R + B, cap)));
+    const k = Math.min(2, Math.sqrt((MAX_MAP_PX * o.quality) / (W * H)));
+    const MW = Math.max(2, Math.round(W * k)), MH = Math.max(2, Math.round(H * k));
+    const cx = W / 2, cy = H / 2;
+
+    const vx = new Float32Array(MW * MH);
+    const vy = new Float32Array(MW * MH);
+    const sh = new Float32Array(MW * MH);
+    let maxD = 0;
+
+    for (let y = 0; y < MH; y++) {
+      for (let x = 0; x < MW; x++) {
+        const px = (x + 0.5) / k, py = (y + 0.5) / k;
+        const depth = -sdf(px, py);
+        const idx = y * MW + x;
+        if (depth <= 0) continue;
+
+        const e = 0.5;
+        let gx = (sdfDir(px + e, py) - sdfDir(px - e, py)) / (2 * e);
+        let gy = (sdfDir(px, py + e) - sdfDir(px, py - e)) / (2 * e);
+        const gl = Math.hypot(gx, gy) || 1;
+        gx /= gl; gy /= gl;
+
+        let dx = 0, dy = 0, shadeV = 0;
+
+        /* edge lens: broad profile + a short pinch concentrated at the rim */
+        if (depth < B) {
+          const pinch = o.edgePinch * B * Math.exp(-depth / Math.max(1.5, B * 0.18));
+          const m = (mAt(depth) + pinch) * o.edgeRefraction;
+          dx += -gx * m;
+          dy += -gy * m;
+          const p = profile(depth, B, T0, Hf);
+          const i0 = Math.min(N, Math.floor(depth / STEP)), i1 = Math.min(N, i0 + 1);
+          const gain = Math.max(0.02, 1 + (tab[i1] - tab[i0]) / STEP);
+          const gainS = Math.pow(gain, 1 / 2.2);
+          const win = Math.exp(-2.5 * depth / o.edgeW);
+          shadeV += ((1 - gainS) * o.shade + fresnel(p.alpha) * o.shade * ABSORB) * win;
+        }
+
+        /* body field: low-frequency elliptical dome + small wedge */
+        const u = (px - cx) / (W / 2) / o.bodyScale;
+        const v = (py - cy) / (H / 2) / o.bodyScale;
+        const rr = Math.hypot(u, v);
+        if (bodyPx > 0) {
+          const ramp = smoothstep(0, 0.7 * B, depth);
+          const mag = bodyPx * ramp * (0.18 + 0.82 * Math.min(1, rr));
+          let rx = 0, ry = 0;
+          if (rr > 1e-4) { rx = -u / rr; ry = -v / rr; }
+          const mixN = 1 - smoothstep(0.35 * B, 1.8 * B, depth);
+          rx = rx * (1 - mixN) + (-gx) * mixN;
+          ry = ry * (1 - mixN) + (-gy) * mixN;
+          const rl = Math.hypot(rx, ry) || 1;
+          dx += (rx / rl) * mag;
+          dy += (ry / rl) * mag;
+          const tf = smoothstep(0, 0.9 * B, depth) * (1 - smoothstep(1.0, 1.35, rr));
+          dx += 0.55 * tiltPx * tf;
+          dy += 0.35 * tiltPx * tf;
+        }
+
+        /* surface normal for absorption: dome normal blended to the bevel normal */
+        let nx = u * 0.9, ny = v * 0.9, nz = 1;
+        const near = 1 - smoothstep(0.35 * B, 2.0 * B, depth);
+        if (near > 0) {
+          nx = nx * (1 - near) + gx * near;
+          ny = ny * (1 - near) + gy * near;
+          nz = nz * (1 - near) + 0.28 * near;
+        }
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        const darkEdge = Math.max(0, -(gx * L2[0] + gy * L2[1]));
+        const shadeDepth = Math.exp(-Math.max(0, depth) / shadeW);
+
+        shadeV += o.shadeAbsorption * Math.pow(darkEdge, o.shadePower) * (0.20 + 0.80 * Math.min(1, rr)) * shadeDepth;
+
+        vx[idx] = dx; vy[idx] = dy;
+        sh[idx] = clamp(shadeV, 0, o.shadeMax);
+        maxD = Math.max(maxD, Math.hypot(dx, dy));
+      }
+    }
+    const MAXD = Math.max(maxD, 1e-6);
+
+    /* displacement PNG at the higher map resolution */
+    const dc = document.createElement('canvas'); dc.width = MW; dc.height = MH;
+    const dctx = dc.getContext('2d');
+    const dimg = dctx.createImageData(MW, MH), dd = dimg.data;
+    for (let i = 0; i < MW * MH; i++) {
+      const q = i * 4;
+      dd[q] = Math.round(clamp(128 + (vx[i] / MAXD) * 127, 0, 255));
+      dd[q + 1] = Math.round(clamp(128 + (vy[i] / MAXD) * 127, 0, 255));
+      dd[q + 2] = Math.round(sh[i] * 255);
+      dd[q + 3] = 255;
+    }
+    dctx.putImageData(dimg, 0, 0);
+    const url = dc.toDataURL('image/png');
+
+    /* Light / ring PNG is independent of the displacement budget. R = soft,
+       G = specular, B = a feathered ring mask used for edge-only blur and dispersion. */
+    const lcap = Math.min(1, Math.sqrt(MAX_LIGHT_PX / (W * H)));
+    const lk = Math.max(0.75, LIGHT_SCALE * lcap);
+    const LW = Math.max(2, Math.round(W * lk)), LH = Math.max(2, Math.round(H * lk));
+    const lc = document.createElement('canvas'); lc.width = LW; lc.height = LH;
+    const lctx = lc.getContext('2d');
+    const limg = lctx.createImageData(LW, LH), ld = limg.data;
+
+    for (let y = 0; y < LH; y++) {
+      for (let x = 0; x < LW; x++) {
+        const px = (x + 0.5) / lk, py = (y + 0.5) / lk;
+        const depth = -sdf(px, py);
+        const idx = y * LW + x, q = idx * 4;
+        if (depth <= 0) { ld[q] = 0; ld[q + 1] = 0; ld[q + 2] = 0; ld[q + 3] = 255; continue; }
+
+        const e = 0.5;
+        let gx = (sdfDir(px + e, py) - sdfDir(px - e, py)) / (2 * e);
+        let gy = (sdfDir(px, py + e) - sdfDir(px, py - e)) / (2 * e);
+        const gl = Math.hypot(gx, gy) || 1;
+        gx /= gl; gy /= gl;
+
+        const u = (px - cx) / (W / 2) / o.bodyScale;
+        const v = (py - cy) / (H / 2) / o.bodyScale;
+        const rr = Math.hypot(u, v);
+        let nx = u * 0.9, ny = v * 0.9, nz = 1;
+        const near = 1 - smoothstep(0.35 * B, 2.0 * B, depth);
+        if (near > 0) {
+          nx = nx * (1 - near) + gx * near;
+          ny = ny * (1 - near) + gy * near;
+          nz = nz * (1 - near) + 0.28 * near;
+        }
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        const litN = Math.max(0, nx * l3x + ny * l3y + nz * l3z);
+        const litEdge = Math.max(0, gx * L2[0] + gy * L2[1]);
+        const ring = 1 - smoothstep(0.35 * B, 1.1 * B, depth);
+        let softV = 0, specV = 0;
+
+        if (depth < B) {
+          const p = profile(depth, B, T0, Hf);
+          const win = Math.exp(-2.5 * depth / o.edgeW);
+          softV += fresnel(p.alpha) * o.rim * GLOW * win * litEdge;
+          specV += Math.pow(Math.max(0, Math.sin(p.alpha)), SHARP) * o.rim * win * litEdge;
+        }
+
+        /* Keep the extreme rim clean so the narrow specular line can read
+           against it; the wide sheen starts a few pixels inward. */
+        softV += o.softHighlight * 0.42 * Math.pow(litN, 1.35) *
+          (0.05 + 0.95 * Math.min(1, rr)) * smoothstep(0, 6, depth) *
+          Math.exp(-Math.max(0, depth) / softW);
+
+        /* Bright thin line just inside the lit rim. Use the edge normal (2D) so
+           the peak can actually reach white; the 3D dome normal suppressed it. */
+        /* A narrow angular window keeps the reflection a local arc around the
+           -42° corner, not a full lit-side outline. */
+        const specAng = smoothstep(0.80, 0.98, litEdge);
+        const specBand = Math.exp(-Math.pow((depth - 2.2) / Math.max(0.7, specW * 0.4), 2));
+        specV += o.specularLine * specAng * specBand;
+
+        ld[q] = Math.round(clamp(softV, 0, 1) * 255);
+        ld[q + 1] = Math.round(clamp(specV, 0, 1) * 255);
+        ld[q + 2] = Math.round(ring * 255);
+        ld[q + 3] = 255;
+      }
+    }
+    lctx.putImageData(limg, 0, 0);
+    const lightUrl = lc.toDataURL('image/png');
+
+    /* old two-pass path is only valid for the pure radial edge field */
+    const twoPass = bodyPx <= 0 && o.edgePinch <= 0 && o.slope <= 1;
+    let sMax = 0;
+    for (let i = 0; i < N; i++) sMax = Math.max(sMax, (tab[i] - tab[i + 1]) / STEP);
+    const split = twoPass && sMax > 1e-6 ? (1 - Math.sqrt(1 - sMax)) / sMax : 0.5;
+    const tab1 = new Float64Array(N + 1);
+    if (twoPass) for (let j = 0; j <= N; j++) {
+      const y = j * STEP;
+      let lo = 0, hi = y <= split * MAXD ? 0 : B;
+      for (let it = 0; it < 24 && hi > lo; it++) {
+        const mid = (lo + hi) / 2;
+        if (mid + split * mAt(mid) < y) lo = mid; else hi = mid;
+      }
+      tab1[j] = (1 - split) * mAt(hi);
+    }
+    const m1At = (d) => lerp(tab1, d);
+    const MAXD1 = Math.max(...Array.from(tab1), 1e-6);
+    let url1 = '';
+    if (twoPass) {
+      const c1 = document.createElement('canvas'); c1.width = MW; c1.height = MH;
+      const x1 = c1.getContext('2d');
+      const im1 = x1.createImageData(MW, MH), d1 = im1.data;
+      for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+        const i = y * MW + x, q = i * 4;
+        const px = (x + 0.5) / k, py = (y + 0.5) / k;
+        const depth = -sdf(px, py);
+        if (depth <= 0 || depth >= B) { d1[q] = 128; d1[q + 1] = 128; d1[q + 2] = 0; d1[q + 3] = 0; continue; }
+        let gx = (sdfDir(px + 0.5, py) - sdfDir(px - 0.5, py));
+        let gy = (sdfDir(px, py + 0.5) - sdfDir(px, py - 0.5));
+        const gl = Math.hypot(gx, gy) || 1; gx /= gl; gy /= gl;
+        const m1 = m1At(depth);
+        d1[q] = Math.round(clamp(128 + (-gx * m1 / MAXD1) * 127, 0, 255));
+        d1[q + 1] = Math.round(clamp(128 + (-gy * m1 / MAXD1) * 127, 0, 255));
+        d1[q + 2] = 255;
+        d1[q + 3] = 255;
+      }
+      x1.putImageData(im1, 0, 0);
+      url1 = c1.toDataURL('image/png');
+    }
+
+    lastInfo = {
+      maxDisplacement: MAXD, bevel: B, thickness: T0, body: bodyPx,
+      mapSize: [MW, MH], lightSize: [LW, LH], lightScale: lk,
+      radii: radii.slice(), twoPass,
+      map: url, light: lightUrl, mapInner: url1
+    };
+    return { url, lightUrl, maxd: MAXD, split, inner: { url: url1, maxd: MAXD1 }, twoPass, lightSize: [LW, LH] };
+  }
+
+  const SVG = 'http://www.w3.org/2000/svg';
+  function prim(name, attrs) {
+    const el = document.createElementNS(SVG, name);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    return el;
+  }
+  function image(url, result) {
+    const img = prim('feImage', { preserveAspectRatio: 'none', result });
+    img.setAttribute('href', url);
+    img.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+    return img;
+  }
+
+  function buildFilter(id, map, o) {
+    const f = prim('filter', {
+      id, filterUnits: 'objectBoundingBox', primitiveUnits: 'userSpaceOnUse',
+      x: 0, y: 0, width: 1, height: 1, 'color-interpolation-filters': 'sRGB'
+    });
+    f.appendChild(image(map.url, 'map'));
+    const S = 2 * map.maxd;
+    if (o.self) {
+      f.appendChild(prim('feDisplacementMap', {
+        in: 'SourceGraphic', in2: 'map', scale: S.toFixed(2),
+        xChannelSelector: 'R', yChannelSelector: 'G'
+      }));
+      return f;
+    }
+    f.appendChild(prim('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: o.blur, result: 'softA' }));
+    /* Pin alpha to 1 before combining channel passes. */
+    f.appendChild(prim('feColorMatrix', {
+      in: 'softA', type: 'matrix',
+      values: '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1', result: 'soft'
+    }));
+
+    let src = 'soft', scale = S;
+    if (map.twoPass && o.smooth > 0) {
+      f.appendChild(image(map.inner.url, 'inner'));
+      f.appendChild(prim('feDisplacementMap', {
+        in: 'soft', in2: 'inner', scale: (2 * map.inner.maxd).toFixed(2),
+        xChannelSelector: 'R', yChannelSelector: 'G', result: 'bent'
+      }));
+      f.appendChild(prim('feGaussianBlur', { in: 'bent', stdDeviation: o.smooth, result: 'bentSoft' }));
+      f.appendChild(prim('feColorMatrix', {
+        in: 'inner', type: 'matrix',
+        values: '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0', result: 'ring'
+      }));
+      const inv = prim('feComponentTransfer', { in: 'ring', result: 'ringInv' });
+      inv.appendChild(prim('feFuncA', { type: 'table', tableValues: '1 0' }));
+      f.appendChild(inv);
+      f.appendChild(prim('feComposite', { in: 'bentSoft', in2: 'ring', operator: 'in', result: 'ringIn' }));
+      f.appendChild(prim('feComposite', { in: 'bent', in2: 'ringInv', operator: 'in', result: 'ringOut' }));
+      f.appendChild(prim('feComposite', {
+        in: 'ringIn', in2: 'ringOut', operator: 'arithmetic',
+        k1: 0, k2: 1, k3: 1, k4: 0, result: 'mid'
+      }));
+      src = 'mid'; scale = S * map.split;
+    }
+
+    /* The light map also carries the feathered edge ring in B. */
+    f.appendChild(image(map.lightUrl, 'lightMap'));
+    f.appendChild(prim('feColorMatrix', {
+      in: 'lightMap', type: 'matrix',
+      values: '0 0 1 0 0  0 0 1 0 0  0 0 1 0 0  0 0 1 0 0', result: 'ringMask'
+    }));
+    const ringInv = prim('feComponentTransfer', { in: 'ringMask', result: 'ringInv' });
+    ringInv.appendChild(prim('feFuncA', { type: 'table', tableValues: '1 0' }));
+    f.appendChild(ringInv);
+
+    f.appendChild(prim('feDisplacementMap', {
+      in: src, in2: 'map', scale: scale.toFixed(2),
+      xChannelSelector: 'R', yChannelSelector: 'G', result: 'baseBent'
+    }));
+
+    let glassSrc = 'baseBent';
+    if (o.dispersion > 0) {
+      /* Edge-weighted dispersion: centre uses baseBent (zero channel split),
+         only the feathered ring gets the three-channel displacement. */
+      const d2 = 2 * o.dispersion;
+      const scales = { R: scale - d2, G: scale, B: scale + d2 };
+      const ONLY = {
+        R: '1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0',
+        G: '0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0',
+        B: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0'
+      };
+      for (const ch of ['R', 'G', 'B']) {
+        f.appendChild(prim('feDisplacementMap', {
+          in: src, in2: 'map', scale: scales[ch].toFixed(2),
+          xChannelSelector: 'R', yChannelSelector: 'G', result: 'd' + ch
+        }));
+        f.appendChild(prim('feColorMatrix', {
+          in: 'd' + ch, type: 'matrix', values: ONLY[ch], result: 'c' + ch
+        }));
+      }
+      /* Screen keeps each isolated channel with alpha 1; arithmetic addition of
+         three opaque channel images produced alpha 3 and could cancel the colour. */
+      f.appendChild(prim('feBlend', {
+        in: 'cR', in2: 'cG', mode: 'screen', result: 'cRG'
+      }));
+      f.appendChild(prim('feBlend', {
+        in: 'cRG', in2: 'cB', mode: 'screen', result: 'dispGlass'
+      }));
+      f.appendChild(prim('feColorMatrix', {
+        in: 'dispGlass', type: 'matrix',
+        values: '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1', result: 'dispGlassOpaque'
+      }));
+      f.appendChild(prim('feComposite', {
+        in: 'dispGlassOpaque', in2: 'ringMask', operator: 'in', result: 'dispEdge'
+      }));
+      f.appendChild(prim('feComposite', {
+        in: 'baseBent', in2: 'ringInv', operator: 'in', result: 'dispCenter'
+      }));
+      f.appendChild(prim('feComposite', {
+        in: 'dispEdge', in2: 'dispCenter', operator: 'arithmetic',
+        k1: 0, k2: 1, k3: 1, k4: 0, result: 'dispersionGlass'
+      }));
+      glassSrc = 'dispersionGlass';
+    }
+
+    let glass = glassSrc;
+    if (o.postBlur > 0) {
+      /* Edge-only post blur: the centre keeps 0px so 0.5–1px wallpaper lines survive. */
+      f.appendChild(prim('feGaussianBlur', { in: glassSrc, stdDeviation: o.postBlur, result: 'glassBlur' }));
+      f.appendChild(prim('feComposite', {
+        in: 'glassBlur', in2: 'ringMask', operator: 'in', result: 'blurEdge'
+      }));
+      f.appendChild(prim('feComposite', {
+        in: glassSrc, in2: 'ringInv', operator: 'in', result: 'blurCenter'
+      }));
+      f.appendChild(prim('feComposite', {
+        in: 'blurEdge', in2: 'blurCenter', operator: 'arithmetic',
+        k1: 0, k2: 1, k3: 1, k4: 0, result: 'glassSmooth'
+      }));
+      f.appendChild(prim('feColorMatrix', {
+        in: 'glassSmooth', type: 'matrix',
+        values: '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1', result: 'glass'
+      }));
+      glass = 'glass';
+    } else {
+      f.appendChild(prim('feColorMatrix', {
+        in: glassSrc, type: 'matrix',
+        values: '1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0 1', result: 'glass'
+      }));
+      glass = 'glass';
+    }
+
+    /* absorption: B channel is 0..1; multiply by 1 − B. */
+    f.appendChild(prim('feColorMatrix', {
+      in: 'map', type: 'matrix',
+      values: '0 0 1 0 0  0 0 1 0 0  0 0 1 0 0  0 0 0 0 1', result: 'shadeRGB'
+    }));
+    const sh = prim('feComponentTransfer', { in: 'shadeRGB', result: 'shadeLayer' });
+    for (const ch of ['R', 'G', 'B']) sh.appendChild(prim('feFunc' + ch, { type: 'linear', slope: -1, intercept: 1 }));
+    sh.appendChild(prim('feFuncA', { type: 'linear', slope: 0, intercept: 1 }));
+    f.appendChild(sh);
+    f.appendChild(prim('feBlend', { in: glass, in2: 'shadeLayer', mode: 'multiply', result: 'shaded' }));
+
+    /* soft sheen (R) and local specular (G) from the light map. */
+    f.appendChild(prim('feColorMatrix', {
+      in: 'lightMap', type: 'matrix',
+      values: '0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1 0 0 0 0', result: 'softLayer'
+    }));
+    f.appendChild(prim('feComposite', {
+      in: 'softLayer', in2: 'shaded', operator: 'over', result: 'softAdded'
+    }));
+    f.appendChild(prim('feColorMatrix', {
+      in: 'lightMap', type: 'matrix',
+      values: '0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 1 0 0 0', result: 'specLayer'
+    }));
+    f.appendChild(prim('feComposite', {
+      in: 'specLayer', in2: 'softAdded', operator: 'arithmetic',
+      k1: 0, k2: 1, k3: 1, k4: 0
+    }));
+    return f;
+  }
+
+  /* The CSS rim is deliberately weaker than v0.5: the real specular is now in the filter. */
+  function edgeShadow(o) {
+    const a = o.edge;
+    if (a <= 0) return 'none';
+    const rad = o.light * Math.PI / 180, dx = Math.sin(rad).toFixed(2), dy = (-Math.cos(rad)).toFixed(2);
+    return [
+      `inset ${dx}px ${dy}px .5px rgba(255,255,255,${(0.34 * a).toFixed(3)})`,
+      `inset ${(-dx).toFixed(2)}px ${(-dy).toFixed(2)}px 2px rgba(0,7,16,${(0.11 * a).toFixed(3)})`,
+      `inset 0 0 7px rgba(226,242,255,${(0.030 * a).toFixed(3)})`
+    ].join(',');
+  }
+
+  function radiiOf(el, W, H) {
+    const cs = getComputedStyle(el);
+    const one = (v) => {
+      const t = String(v).trim().split(/\s+/)[0] || '0';
+      const n = parseFloat(t);
+      if (!Number.isFinite(n)) return 0;
+      return Math.max(0, t.endsWith('%') ? n / 100 * Math.min(W, H) : n);
+    };
+    const r = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map(one);
+    let f = 1;
+    for (const [len, sum] of [[W, r[0] + r[1]], [H, r[1] + r[2]], [W, r[2] + r[3]], [H, r[3] + r[0]]]) {
+      if (sum > len) f = Math.min(f, len / sum);
+    }
+    return f < 1 ? r.map((v) => v * f) : r;
+  }
+  function sizeOf(el) {
+    let W = el.offsetWidth, H = el.offsetHeight;
+    if (!W || !H) { const r = el.getBoundingClientRect(); W = r.width; H = r.height; }
+    return [Math.round(W), Math.round(H)];
+  }
+
+  function acquireMap(W, H, radii, o) {
+    const BW = qz(W), BH = qz(H);
+    const br = radii.map((r) => +r.toFixed(2));
+    const key = `${BW}x${BH}|${br.join(',')}|${o.bevel}|${o.bevelRatio}|${o.bevelCap}|${o.thickness}|${o.thicknessRatio}|${o.thicknessCap}|${o.slope}|${o.shape}|${o.edgeRefraction}|${o.edgePinch}|` +
+      `${o.bodyRefraction}|${o.bodyTilt}|${o.bodyScale}|${o.bodyCap}|${o.softHighlight}|${o.softWidth}|` +
+      `${o.specularLine}|${o.specularWidth}|${o.specularSharp}|${o.shadeAbsorption}|${o.shadeWidthPx}|${o.shadePower}|${o.shadeMax}|` +
+      `${o.rim}|${o.edgeW}|${o.shade}|${o.light}|${o.quality}`;
+    let rec = maps.get(key);
+    if (rec) idleMaps.delete(key);
+    else {
+      rec = buildMap(BW, BH, br, o);
+      rec.refs = 0; rec.key = key;
+      maps.set(key, rec);
+      lastInfo.radii = radii.slice();
+      if (typeof o.onBuild === 'function') o.onBuild(lastInfo);
+    }
+    rec.refs++;
+    return rec;
+  }
+  function releaseMap(key) {
+    const rec = maps.get(key);
+    if (!rec || --rec.refs > 0) return;
+    idleMaps.set(key, rec);
+    for (const k of idleMaps.keys()) {
+      if (idleMaps.size <= MAX_IDLE_MAPS) break;
+      idleMaps.delete(k); maps.delete(k);
+    }
+  }
+  function acquire(key, W, H, radii, o) {
+    let rec = filters.get(key);
+    if (!rec) {
+      const id = 'hyalite-' + (++seq);
+      const map = acquireMap(W, H, radii, o);
+      rec = { id, refs: 0, el: buildFilter(id, map, o), mapKey: map.key };
+      ensureHost().appendChild(rec.el);
+      filters.set(key, rec);
+    }
+    rec.refs++;
+    return rec;
+  }
+  function release(key) {
+    const rec = filters.get(key);
+    if (!rec) return;
+    if (--rec.refs <= 0) { rec.el.remove(); filters.delete(key); releaseMap(rec.mapKey); }
+  }
+
+  function apply(el) {
+    const st = bound.get(el);
+    if (!st) return;
+    const [W, H] = sizeOf(el);
+    if (W < 4 || H < 4) return;
+    const radii = radiiOf(el, W, H);
+    const o = st.opts;
+    const key = [W, H, radii.join(','), o.bevel, o.bevelRatio, o.bevelCap, o.thickness, o.thicknessRatio, o.thicknessCap, o.slope,
+      o.shape, o.edgeRefraction, o.edgePinch, o.bodyRefraction, o.bodyTilt, o.bodyScale, o.bodyCap, o.softHighlight, o.softWidth,
+      o.specularLine, o.specularWidth, o.specularSharp, o.shadeAbsorption, o.shadeWidthPx, o.shadePower, o.shadeMax,
+      o.rim, o.edgeW, o.shade, o.light, o.quality, o.blur, o.postBlur, o.dispersion, o.smooth,
+      o.self ? 'self' : 'back'].join('|');
+    st.w = W; st.h = H;
+    let rec;
+    if (key === st.key) rec = filters.get(key);
+    else { rec = acquire(key, W, H, radii, o); if (st.key) release(st.key); st.key = key; }
+    if (!rec) return;
+    el.style.setProperty(VAR_EDGE, o.self ? 'none' : edgeShadow(o));
+    el.style.setProperty(VAR, `url(#${rec.id})`);
+  }
+
+  function onResize(el) {
+    const st = bound.get(el);
+    if (!st) return;
+    const [W, H] = sizeOf(el);
+    if (W === st.w && H === st.h) return;
+    if (st.opts.settle > 0) {
+      clearTimeout(st.timer);
+      st.timer = setTimeout(() => { st.timer = 0; apply(el); }, st.opts.settle);
+    } else schedule(el);
+  }
+  function schedule(el) {
+    const st = bound.get(el);
+    if (!st) return;
+    if (st.timer) { st.pending = true; return; }
+    const wait = Math.max(0, LIVE_MIN_MS - (performance.now() - (st.last || 0)));
+    const run = () => {
+      st.timer = 0; st.last = performance.now();
+      apply(el);
+      if (st.pending) { st.pending = false; schedule(el); }
+    };
+    if (wait === 0) return run();
+    st.timer = setTimeout(run, wait);
+  }
+
+  function attach(el, opts, watcher) {
+    if (bound.has(el) || !supported()) return;
+    const st = {
+      key: '', opts: sanitize(Object.assign({}, DEFAULTS, opts || {})), ro: null,
+      timer: 0, pending: false, last: 0, w: 0, h: 0, watcher: watcher || null
+    };
+    bound.set(el, st);
+    apply(el);
+    st.ro = new ResizeObserver(() => onResize(el));
+    st.ro.observe(el);
+  }
+  function detach(el) {
+    const st = bound.get(el);
+    if (!st) return;
+    if (st.ro) st.ro.disconnect();
+    if (st.timer) clearTimeout(st.timer);
+    if (st.key) release(st.key);
+    el.style.removeProperty(VAR);
+    el.style.removeProperty(VAR_EDGE);
+    bound.delete(el);
+  }
+  function refresh(el) {
+    const st = bound.get(el);
+    if (!st) return;
+    const old = st.key;
+    st.key = ''; st.w = st.h = 0;
+    apply(el);
+    if (old) release(old);
+  }
+
+  function ownerOf(el) {
+    if (!el.isConnected) return null;
+    for (const w of watchers) if (w.container.contains(el) && el.matches(w.selector)) return w;
+    return null;
+  }
+  function reconcile(el) {
+    const st = bound.get(el);
+    if (st && !st.watcher) return;
+    const owner = ownerOf(el);
+    if (!owner) { if (st) detach(el); return; }
+    if (!st) { attach(el, owner.opts, owner); return; }
+    if (st.watcher !== owner) { detach(el); attach(el, owner.opts, owner); }
+  }
+  function watch(container, selector, opts) {
+    const w = { container, selector, opts: sanitize(Object.assign({}, DEFAULTS, opts || {})), mo: null };
+    const matches = (node) => {
+      const out = [];
+      if (node.nodeType !== 1) return out;
+      if (node.matches(selector)) out.push(node);
+      out.push(...node.querySelectorAll(selector));
+      return out;
+    };
+    w.mo = new MutationObserver((muts) => {
+      const touched = new Set();
+      for (const m of muts) {
+        if (m.type === 'attributes') { touched.add(m.target); continue; }
+        m.addedNodes.forEach((n) => matches(n).forEach((el) => touched.add(el)));
+        m.removedNodes.forEach((n) => matches(n).forEach((el) => touched.add(el)));
+      }
+      touched.forEach(reconcile);
+    });
+    w.mo.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+    watchers.add(w);
+    container.querySelectorAll(selector).forEach((el) => { if (!bound.has(el)) attach(el, w.opts, w); });
+    return { stop: () => stopWatcher(w) };
+  }
+  function stopWatcher(w) {
+    if (!watchers.has(w)) return;
+    w.mo.disconnect();
+    watchers.delete(w);
+    Array.from(bound.entries()).filter(([, st]) => st.watcher === w).forEach(([el]) => { detach(el); reconcile(el); });
+  }
+  function unwatch() { Array.from(watchers).forEach(stopWatcher); }
+
+  function setOpts(opts) {
+    const s = sanitize(opts || {});
+    watchers.forEach((w) => Object.assign(w.opts, s));
+    const els = Array.from(bound.keys());
+    els.forEach((el) => Object.assign(bound.get(el).opts, s));
+    const gen = ++optsGen;
+    return new Promise((resolve) => {
+      let i = 0;
+      const step = () => {
+        if (gen !== optsGen) return resolve();
+        const t0 = performance.now();
+        while (i < els.length && performance.now() - t0 < 8) apply(els[i++]);
+        if (i < els.length) requestAnimationFrame(step); else resolve();
+      };
+      step();
+    });
+  }
+  const info = () => lastInfo;
+
+  let supportedMemo = null, forced = null;
+  const supported = () => {
+    if (forced !== null) return forced;
+    if (supportedMemo !== null) return supportedMemo;
+    try {
+      const flag = document.documentElement.getAttribute('data-hyalite');
+      if (flag === 'force' || flag === 'off') return (supportedMemo = flag === 'force');
+      const css = CSS.supports('backdrop-filter', 'url(#x)') || CSS.supports('-webkit-backdrop-filter', 'url(#x)');
+      const uad = navigator.userAgentData;
+      const chromium = uad && uad.brands ? uad.brands.some((b) => /Chromium/i.test(b.brand))
+        : /Chrome\/\d+/.test(navigator.userAgent) && /Google Inc/.test(navigator.vendor || '');
+      supportedMemo = !!(css && chromium);
+    } catch (e) { supportedMemo = false; }
+    return supportedMemo;
+  };
+  function force(v) { forced = (v === null || v === undefined) ? null : !!v; supportedMemo = null; return supported(); }
+
+  const API = { watch, unwatch, attach, detach, refresh, setOpts, info, supported, force, DEFAULTS, version: '0.7.0-body' };
+  root.Hyalite = API;
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* Four deterministic test backdrops, painted into one canvas.
+   No text/UI in A/B/C; D is an intentional high-contrast resolution chart. */
+(function (root) {
+  'use strict';
+  const TAU = Math.PI * 2;
+
+  function rng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function grain(ctx, w, h, alpha, seed) {
+    const r = rng(seed || 7);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    for (let i = 0; i < 2600; i++) {
+      const x = r() * w, y = r() * h, s = r() < 0.9 ? 1 : 2;
+      ctx.fillStyle = r() < 0.5 ? '#ffffff' : '#000000';
+      ctx.fillRect(x, y, s, s);
+    }
+    ctx.restore();
+  }
+
+  function ripples(ctx, w, h, y0, y1, step, alpha, seed, color) {
+    const r = rng(seed || 3);
+    const rgb = color || '228,242,250';
+    ctx.save();
+    ctx.lineWidth = 0.7;
+    for (let y = y0; y <= y1; y += step) {
+      const phase = r() * TAU, amp = 0.5 + r() * 1.9, freq = 0.008 + r() * 0.018;
+      const drift = (r() - 0.5) * 30;
+      ctx.beginPath();
+      for (let x = -20; x <= w + 20; x += 10) {
+        const yy = y + Math.sin(x * freq + phase) * amp + Math.sin(x * freq * 2.7 + phase * 1.7) * amp * 0.35 + drift * 0.05;
+        if (x === -20) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+      }
+      ctx.strokeStyle = `rgba(${rgb},${alpha * (0.55 + r() * 0.7)})`;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function mountain(ctx, w, h, baseY, amp, color, snow, seed) {
+    const r = rng(seed || 11);
+    const pts = [];
+    const n = 9;
+    for (let i = 0; i <= n; i++) {
+      pts.push({
+        x: (i / n) * w,
+        y: baseY - Math.abs(Math.sin(i * 1.7 + seed)) * amp * (0.35 + r() * 0.65)
+      });
+    }
+    ctx.beginPath();
+    ctx.moveTo(-10, h);
+    ctx.lineTo(-10, baseY);
+    for (let i = 0; i <= n; i++) {
+      const p = pts[i];
+      const prev = pts[Math.max(0, i - 1)];
+      const cx = (prev.x + p.x) / 2;
+      ctx.quadraticCurveTo(cx, Math.min(prev.y, p.y) - amp * 0.25, p.x, p.y);
+    }
+    ctx.lineTo(w + 10, baseY);
+    ctx.lineTo(w + 10, h);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, baseY - amp, 0, baseY + 40);
+    g.addColorStop(0, color);
+    g.addColorStop(1, 'rgba(70,92,110,.55)');
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    if (snow) {
+      ctx.save();
+      ctx.clip();
+      ctx.beginPath();
+      for (let i = 0; i <= n; i++) {
+        const p = pts[i];
+        if (i === 0) ctx.moveTo(p.x, p.y + 6);
+        else {
+          const prev = pts[i - 1];
+          ctx.quadraticCurveTo((prev.x + p.x) / 2, Math.min(prev.y, p.y) + 2, p.x, p.y + 6);
+        }
+      }
+      ctx.strokeStyle = snow;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function bgA(ctx, w, h) {
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    sky.addColorStop(0, '#e6eff6');
+    sky.addColorStop(0.42, '#c9dce9');
+    sky.addColorStop(0.72, '#aec6d7');
+    sky.addColorStop(1, '#91aec2');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    const haze = ctx.createRadialGradient(w * 0.32, h * 0.08, 0, w * 0.32, h * 0.08, w * 0.55);
+    haze.addColorStop(0, 'rgba(255,255,255,.62)');
+    haze.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, w, h);
+
+    mountain(ctx, w, h, h * 0.56, h * 0.24, 'rgba(124,148,166,.62)', 'rgba(238,247,252,.26)', 4);
+    mountain(ctx, w, h, h * 0.68, h * 0.30, 'rgba(89,114,134,.62)', 'rgba(232,243,250,.30)', 9);
+    mountain(ctx, w, h, h * 0.82, h * 0.20, 'rgba(67,90,109,.72)', 'rgba(220,236,246,.14)', 15);
+
+    /* low, fine wallpaper ripples over everything */
+    ripples(ctx, w, h, -6, h + 6, 3, 0.085, 21, '74,104,124');
+    ctx.save();
+    ctx.globalAlpha = 0.20;
+    ctx.fillStyle = 'rgba(246,252,255,.55)';
+    ctx.fillRect(0, h * 0.36, w, 1.2);
+    ctx.fillRect(0, h * 0.47, w, 0.8);
+    ctx.restore();
+    grain(ctx, w, h, 0.045, 31);
+  }
+
+  function bgB(ctx, w, h) {
+    const sky = ctx.createLinearGradient(0, 0, 0, h * 0.44);
+    sky.addColorStop(0, '#0a2a48');
+    sky.addColorStop(0.55, '#17517a');
+    sky.addColorStop(1, '#4a8eb8');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h * 0.45);
+
+    const sea = ctx.createLinearGradient(0, h * 0.42, 0, h);
+    sea.addColorStop(0, '#1c6fa2');
+    sea.addColorStop(0.35, '#0d4f80');
+    sea.addColorStop(1, '#05243f');
+    ctx.fillStyle = sea;
+    ctx.fillRect(0, h * 0.42, w, h * 0.58);
+
+    const sun = ctx.createRadialGradient(w * 0.74, h * 0.18, 0, w * 0.74, h * 0.18, w * 0.42);
+    sun.addColorStop(0, 'rgba(220,244,255,.42)');
+    sun.addColorStop(1, 'rgba(220,244,255,0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(0, 0, w, h * 0.55);
+
+    /* island silhouette */
+    ctx.beginPath();
+    ctx.moveTo(w * 0.08, h * 0.445);
+    ctx.bezierCurveTo(w * 0.18, h * 0.405, w * 0.28, h * 0.425, w * 0.36, h * 0.44);
+    ctx.bezierCurveTo(w * 0.31, h * 0.47, w * 0.20, h * 0.475, w * 0.12, h * 0.46);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(4,26,42,.82)';
+    ctx.fill();
+
+    /* defined white/ice bands on the water */
+    const bands = [
+      [0.50, 0.16, 0.46, 0.10], [0.55, 0.46, 0.30, 0.08], [0.61, 0.10, 0.20, 0.06],
+      [0.66, 0.58, 0.35, 0.07], [0.72, 0.26, 0.24, 0.05], [0.80, 0.50, 0.40, 0.06],
+      [0.88, 0.18, 0.30, 0.05]
+    ];
+    ctx.save();
+    for (const [y, x, len, a] of bands) {
+      const yy = h * y, xx = w * x, ll = w * len;
+      ctx.beginPath();
+      ctx.moveTo(xx, yy);
+      ctx.bezierCurveTo(xx + ll * 0.25, yy - 9, xx + ll * 0.68, yy - 4, xx + ll, yy + 3);
+      ctx.strokeStyle = `rgba(214,242,255,${a * 0.55})`;
+      ctx.lineWidth = 10;
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(244,252,255,${a})`;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ripples(ctx, w, h, h * 0.45, h, 4, 0.10, 44);
+    /* glints */
+    const r = rng(55);
+    ctx.save();
+    for (let i = 0; i < 90; i++) {
+      const x = r() * w, y = h * 0.43 + r() * h * 0.55;
+      ctx.fillStyle = `rgba(230,250,255,${0.05 + r() * 0.16})`;
+      ctx.fillRect(x, y, 1 + r() * 14, 0.8);
+    }
+    ctx.restore();
+    grain(ctx, w, h, 0.03, 61);
+  }
+
+  function bgC(ctx, w, h) {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#030506');
+    g.addColorStop(0.55, '#0a1014');
+    g.addColorStop(1, '#05080a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    /* umbrella canopy */
+    const cx = w * 0.52, cy = h * 0.14, R = Math.min(w, h) * 0.62;
+    ctx.save();
+    for (let i = 0; i < 12; i++) {
+      const a0 = Math.PI + (i / 12) * Math.PI;
+      const a1 = Math.PI + ((i + 1) / 12) * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.bezierCurveTo(
+        cx + Math.cos(a0) * R * 0.55, cy + Math.sin(a0) * R * 0.55,
+        cx + Math.cos(a0) * R * 0.95, cy + Math.sin(a0) * R * 0.95,
+        cx + Math.cos(a0) * R, cy + Math.sin(a0) * R
+      );
+      ctx.bezierCurveTo(
+        cx + Math.cos((a0 + a1) * 0.5) * R * 0.92, cy + Math.sin((a0 + a1) * 0.5) * R * 0.92,
+        cx + Math.cos(a1) * R * 0.98, cy + Math.sin(a1) * R * 0.98,
+        cx + Math.cos(a1) * R, cy + Math.sin(a1) * R
+      );
+      ctx.closePath();
+      ctx.fillStyle = i % 2 ? 'rgba(150,170,185,.045)' : 'rgba(210,228,240,.025)';
+      ctx.fill();
+      ctx.strokeStyle = i % 3 === 0 ? 'rgba(220,238,248,.26)' : 'rgba(170,190,205,.14)';
+      ctx.lineWidth = i % 3 === 0 ? 1.1 : 0.6;
+      ctx.stroke();
+    }
+    /* bright metal ribs */
+    for (let i = 0; i <= 12; i += 3) {
+      const a = Math.PI + (i / 12) * Math.PI;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.quadraticCurveTo(cx + Math.cos(a) * R * 0.55, cy + Math.sin(a) * R * 0.48, cx + Math.cos(a) * R * 1.02, cy + Math.sin(a) * R * 0.98);
+      ctx.strokeStyle = 'rgba(235,246,255,.38)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx, h);
+    ctx.strokeStyle = 'rgba(205,222,235,.22)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    /* building / window grid on the right */
+    ctx.save();
+    const bx = w * 0.70, by = h * 0.34, bw = w * 0.34, bh = h * 0.50;
+    ctx.fillStyle = 'rgba(10,17,22,.72)';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = 'rgba(190,215,230,.10)';
+    ctx.lineWidth = 1;
+    for (let x = bx; x < bx + bw; x += 26) {
+      ctx.beginPath(); ctx.moveTo(x, by); ctx.lineTo(x, by + bh); ctx.stroke();
+    }
+    for (let y = by; y < by + bh; y += 22) {
+      ctx.beginPath(); ctx.moveTo(bx, y); ctx.lineTo(bx + bw, y); ctx.stroke();
+    }
+    /* a few lit windows */
+    const r = rng(77);
+    for (let i = 0; i < 26; i++) {
+      ctx.fillStyle = `rgba(210,235,250,${0.03 + r() * 0.10})`;
+      ctx.fillRect(bx + Math.floor(r() * (bw / 26)) * 26 + 4, by + Math.floor(r() * (bh / 22)) * 22 + 4, 16, 12);
+    }
+    ctx.restore();
+
+    /* metal railing lower-left */
+    ctx.save();
+    ctx.strokeStyle = 'rgba(185,205,220,.20)';
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 6; i++) {
+      const y = h * 0.78 + i * 13;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w * 0.42, y + 8); ctx.stroke();
+    }
+    for (let i = 0; i < 12; i++) {
+      const x = i * w * 0.036;
+      ctx.beginPath(); ctx.moveTo(x, h * 0.74); ctx.lineTo(x + 30, h * 0.94); ctx.stroke();
+    }
+    ctx.restore();
+
+    /* rain */
+    const rr = rng(91);
+    ctx.save();
+    for (let i = 0; i < 140; i++) {
+      const x = rr() * w, y = rr() * h, l = 8 + rr() * 26;
+      ctx.strokeStyle = `rgba(220,238,250,${0.025 + rr() * 0.09})`;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + l * 0.28, y + l); ctx.stroke();
+    }
+    ctx.restore();
+
+    /* diagonal cable + railing through the panel area, so C is not an empty black field */
+    ctx.save();
+    ctx.strokeStyle = 'rgba(232,244,252,.30)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(-20, h * 0.32); ctx.bezierCurveTo(w * 0.25, h * 0.40, w * 0.48, h * 0.62, w * 0.86, h * 0.78); ctx.stroke();
+    ctx.strokeStyle = 'rgba(30,45,55,.85)';
+    ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(-20, h * 0.34); ctx.bezierCurveTo(w * 0.25, h * 0.42, w * 0.48, h * 0.64, w * 0.86, h * 0.80); ctx.stroke();
+    ctx.strokeStyle = 'rgba(220,238,250,.20)';
+    ctx.lineWidth = 1.1;
+    for (let i = 0; i < 7; i++) {
+      const x = w * (0.28 + i * 0.075);
+      ctx.beginPath(); ctx.moveTo(x, h * 0.34); ctx.lineTo(x + w * 0.02, h * 0.92); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.moveTo(w * 0.22, h * 0.72); ctx.lineTo(w * 0.82, h * 0.86); ctx.stroke();
+    ctx.restore();
+
+    /* wet-ground reflection */
+    const refl = ctx.createLinearGradient(0, h * 0.72, 0, h);
+    refl.addColorStop(0, 'rgba(170,200,220,.05)');
+    refl.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = refl;
+    ctx.fillRect(0, h * 0.72, w, h * 0.28);
+    grain(ctx, w, h, 0.05, 101);
+  }
+
+  function bgD(ctx, w, h) {
+    ctx.fillStyle = '#f2f3f1';
+    ctx.fillRect(0, 0, w, h);
+
+    /* checker blocks */
+    const cell = 22;
+    for (let y = 0; y < h; y += cell) {
+      for (let x = 0; x < w; x += cell) {
+        if (((x / cell) + (y / cell)) % 2 < 1) {
+          ctx.fillStyle = '#0b0d0f';
+          ctx.fillRect(x, y, cell, cell);
+        }
+      }
+    }
+    /* fine grid over everything */
+    ctx.save();
+    ctx.strokeStyle = 'rgba(8,12,16,.20)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += 12) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); ctx.stroke(); }
+    for (let y = 0; y <= h; y += 12) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); ctx.stroke(); }
+    ctx.restore();
+
+    /* diagonals */
+    ctx.save();
+    ctx.lineWidth = 3;
+    for (let i = -h; i < w; i += 34) {
+      ctx.strokeStyle = 'rgba(8,12,16,.30)';
+      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + h, h); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.55)';
+      ctx.beginPath(); ctx.moveTo(i + 13, 0); ctx.lineTo(i + 13 + h, h); ctx.stroke();
+    }
+    ctx.restore();
+
+    /* color bars */
+    const bars = ['#e33b2f', '#23a55a', '#2f6fe3', '#19c8d8', '#d52fb0', '#f2d43d', '#111', '#fff'];
+    const bh = h * 0.12;
+    bars.forEach((c, i) => {
+      ctx.fillStyle = c;
+      ctx.fillRect((i / bars.length) * w, h - bh, w / bars.length, bh);
+    });
+
+    /* text: deliberately part of the backdrop so refraction can be judged */
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 34px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const txt = (t, x, y, fill, stroke) => {
+      ctx.lineWidth = 4; ctx.strokeStyle = stroke; ctx.strokeText(t, x, y);
+      ctx.fillStyle = fill; ctx.fillText(t, x, y);
+    };
+    ctx.font = '700 34px ui-monospace, SFMono-Regular, Menlo, monospace';
+    txt('REFRACTION 0123456789', w * 0.47, h * 0.16, '#0a0d10', '#fff');
+    txt('LIQUID GLASS / BODY', w * 0.49, h * 0.22, '#fff', '#0a0d10');
+    ctx.font = '700 28px ui-monospace, SFMono-Regular, Menlo, monospace';
+    txt('液态玻璃 · 连续曲面折射', w * 0.47, h * 0.40, '#0a0d10', '#fff');
+    ctx.font = '600 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+    txt('ABCDEFGHIJKLMNOPQRSTUVWXYZ', w * 0.47, h * 0.47, '#0a0d10', '#fff');
+    txt('abcdefghijklmnopqrstuvwxyz 0123456789', w * 0.47, h * 0.515, '#0a0d10', '#fff');
+    ctx.restore();
+
+    grain(ctx, w, h, 0.02, 131);
+  }
+
+
+  /* E · calibration wallpaper: many offset centres of fine concentric contours.
+     This is a high-frequency refraction input, not an app skin. */
+  function bgE(ctx, w, h) {
+    const g = ctx.createLinearGradient(0, 0, w * 0.3, h);
+    g.addColorStop(0, '#08131d');
+    g.addColorStop(0.5, '#0d2536');
+    g.addColorStop(1, '#071019');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    const glow = ctx.createRadialGradient(w * 0.28, h * 0.24, 0, w * 0.28, h * 0.24, w * 0.65);
+    glow.addColorStop(0, 'rgba(80,150,190,.16)');
+    glow.addColorStop(0.55, 'rgba(30,80,120,.06)');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
+
+    const centers = [
+      [w * 0.10, h * 0.14, 0.90],
+      [w * 0.84, h * 0.10, 0.80],
+      [w * 0.48, h * 0.72, 1.00],
+      [w * 0.16, h * 0.86, 0.72],
+      [w * 0.94, h * 0.64, 0.66]
+    ];
+    ctx.save();
+    ctx.lineCap = 'round';
+    centers.forEach((c, ci) => {
+      const [cx, cy, scale] = c;
+      const maxR = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy)) * scale;
+      for (let r = 4; r < maxR; r += 5) {
+        const a = 0.045 + 0.040 * (0.5 + 0.5 * Math.sin(r * 0.17 + ci * 1.9));
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, TAU);
+        ctx.strokeStyle = `rgba(190,226,246,${a.toFixed(3)})`;
+        ctx.lineWidth = r % 15 < 5 ? 0.85 : 0.55;
+        ctx.stroke();
+      }
+    });
+    /* A few longer arcs crossing the centres so curvature can be followed. */
+    ctx.lineWidth = 0.7;
+    for (let i = 0; i < 7; i++) {
+      const cx = w * (0.12 + i * 0.13);
+      const cy = h * (0.18 + (i % 3) * 0.20);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, w * 0.11, h * 0.055, i * 0.22, 0, TAU);
+      ctx.strokeStyle = `rgba(210,238,252,${0.035 + (i % 2) * 0.018})`;
+      ctx.stroke();
+    }
+    ctx.restore();
+    grain(ctx, w, h, 0.018, 181);
+  }
+
+  const painters = { A: bgA, B: bgB, C: bgC, D: bgD, E: bgE };
+
+  let wallpaper = null;
+  function drawCover(ctx, img, w, h) {
+    const s = Math.max(w / img.width, h / img.height);
+    const iw = img.width * s, ih = img.height * s;
+    ctx.drawImage(img, (w - iw) / 2, (h - ih) / 2, iw, ih);
+  }
+  root.__setWallpaper = function (uri) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        wallpaper = img;
+        if (root.__lab && root.__lab.setBg) root.__lab.setBg('W');
+        resolve(img);
+      };
+      img.onerror = () => reject(new Error('wallpaper decode failed; use a data: or blob: image'));
+      img.src = uri;
+    });
+  };
+  root.WALLPAPER = {
+    set: root.__setWallpaper,
+    clear: () => { wallpaper = null; if (root.__lab && root.__lab.setBg) root.__lab.setBg('A'); },
+    get: () => wallpaper
+  };
+  root.__bgPaint = function (id, canvas, w, h, dpr) {
+    const ctx = canvas.getContext('2d');
+    canvas.width = Math.max(2, Math.round(w * dpr));
+    canvas.height = Math.max(2, Math.round(h * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    if (id === 'W' && wallpaper) drawCover(ctx, wallpaper, w, h);
+    else (painters[id] || bgA)(ctx, w, h);
+  };
+})(window);
+
+</script>
+<script>
+(() => {
+  'use strict';
+
+  const stage = document.getElementById('stage');
+  const bgCanvas = document.getElementById('bgCanvas');
+  const statusEl = document.getElementById('status');
+  const statusText = statusEl.querySelector('span');
+  const readout = document.getElementById('readout');
+  const body = document.body;
+  const query = new URLSearchParams(location.search);
+
+  const DEFAULTS = {
+    bevelRatio: 0.30, bevelCap: 42, thicknessRatio: 0.50, thicknessCap: 100,
+    slope: 0.62, shape: 'squircle', edgeRefraction: 1, edgePinch: 0.15,
+    bodyRefraction: 0.08, bodyTilt: 0.40, bodyScale: 1, bodyCap: 20,
+    softHighlight: 0.58, softWidth: 0.40,
+    specularLine: 3.00, specularWidth: 2.4, specularSharp: 6,
+    shadeAbsorption: 0.88, shadeWidthPx: 14, shadePower: 2.6, shadeMax: 0.84, shade: 0.28,
+    rim: 0.18, edgeW: 2.4, light: -42,
+    blur: 0.10, postBlur: 0.90, dispersion: 0.38,
+    edge: 0, tint: 0.08, quality: 1
+  };
+
+  const PRESETS = {
+    legacy: {
+      ...DEFAULTS, bodyRefraction: 0, edgeRefraction: 1, edgePinch: 0, bodyTilt: 0,
+      softHighlight: 0, specularLine: 0, shadeAbsorption: 0,
+      rim: 1.25, edgeW: 7, shade: 0.38, slope: 1.30, blur: 0.50,
+      postBlur: 0, dispersion: 0.80, edge: 0.26, bevelRatio: 0.42,
+      bevelCap: 30, thicknessRatio: 0.80, thicknessCap: 80, bodyCap: 0, tint: 0.08
+    },
+    refract: {
+      ...DEFAULTS, bodyRefraction: 0.10, edgeRefraction: 1, edgePinch: 0.18,
+      softHighlight: 0, specularLine: 0, shadeAbsorption: 0.30,
+      rim: 0, edgeW: 3, shade: 0.20, slope: 0.70, blur: 0.20,
+      postBlur: 0.30, dispersion: 0.32, edge: 0, tint: 0.08
+    },
+    light: {
+      ...DEFAULTS, bodyRefraction: 0, edgeRefraction: 0,
+      softHighlight: 0.90, specularLine: 1.20, shadeAbsorption: 0.70,
+      rim: 0, edgeW: 3, shade: 0, slope: 0.90, blur: 0.30,
+      postBlur: 0, dispersion: 0, edge: 0, tint: 0.08
+    },
+    full: { ...DEFAULTS },
+    nodeco: { ...DEFAULTS }
+  };
+
+  const FIELDS = [
+    'bevelRatio', 'thicknessRatio', 'slope', 'shape', 'edgeRefraction', 'edgePinch',
+    'bodyRefraction', 'bodyTilt', 'bodyScale',
+    'softHighlight', 'softWidth', 'specularLine', 'specularWidth', 'specularSharp',
+    'shadeAbsorption', 'shadeWidthPx', 'shadePower', 'shadeMax', 'shade', 'rim', 'edgeW', 'light',
+    'blur', 'postBlur', 'dispersion', 'edge', 'tint', 'quality'
+  ];
+  const labels = {
+    bodyRefraction: v => (v * 100).toFixed(1) + '%',
+    bodyTilt: v => v.toFixed(2),
+    bodyScale: v => v.toFixed(2),
+    bevelRatio: v => (v * 100).toFixed(0) + '%',
+    thicknessRatio: v => (v * 100).toFixed(0) + '%',
+    slope: v => v.toFixed(2),
+    softHighlight: v => v.toFixed(2),
+    softWidth: v => (v * 100).toFixed(0) + '%',
+    specularLine: v => v.toFixed(2),
+    specularWidth: v => v.toFixed(1),
+    specularSharp: v => String(Math.round(v)),
+    shadeAbsorption: v => v.toFixed(2),
+    shadeWidthPx: v => v.toFixed(1) + 'px',
+    shadePower: v => v.toFixed(1),
+    shadeMax: v => v.toFixed(2),
+    shade: v => v.toFixed(2),
+    rim: v => v.toFixed(2),
+    edgeW: v => v.toFixed(1),
+    light: v => Math.round(v) + '°',
+    blur: v => v.toFixed(2),
+    postBlur: v => v.toFixed(2),
+    dispersion: v => v.toFixed(2),
+    edge: v => v.toFixed(2),
+    tint: v => v.toFixed(3),
+    quality: v => v.toFixed(2)
+  };
+
+  let current = { ...DEFAULTS };
+  let preset = 'full';
+  let low = false;
+  let applyTimer = 0;
+  let lastBg = 'A';
+  let drag = null;
+
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+  function readControls() {
+    for (const id of FIELDS) {
+      if (id === 'shape') {
+        current.shape = document.getElementById('shape').value;
+      } else if (id === 'edgeRefraction') {
+        current.edgeRefraction = document.getElementById('edgeRefraction').checked ? 1 : 0;
+      } else {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        current[id] = parseFloat(el.value);
+      }
+    }
+    return current;
+  }
+
+  function writeControls(values) {
+    for (const id of FIELDS) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      if (id === 'shape') el.value = values.shape;
+      else if (id === 'edgeRefraction') el.checked = !!values.edgeRefraction;
+      else el.value = values[id];
+      const out = document.getElementById(id + 'Out');
+      if (out && labels[id]) out.textContent = labels[id](values[id]);
+    }
+    const shapeOut = document.getElementById('shapeOut');
+    if (shapeOut) shapeOut.textContent = values.shape;
+  }
+
+  function engineOpts() {
+    const o = { ...current };
+    if (low) {
+      o.quality = Math.min(o.quality, 0.45);
+      o.dispersion = 0;
+      o.postBlur = 0;
+      o.blur = Math.min(o.blur, 0.35);
+    }
+    return o;
+  }
+
+  function tintCss() {
+    stage.style.setProperty('--tint', `rgba(7,13,20,${current.tint.toFixed(3)})`);
+  }
+
+  function updateOutputs() {
+    for (const id of FIELDS) {
+      const out = document.getElementById(id + 'Out');
+      if (out && labels[id] && id !== 'shape') out.textContent = labels[id](current[id]);
+    }
+    const shapeOut = document.getElementById('shapeOut');
+    if (shapeOut) shapeOut.textContent = current.shape;
+  }
+
+  function setMode(name) {
+    if (!PRESETS[name]) return;
+    preset = name;
+    current = { ...PRESETS[name] };
+    writeControls(current);
+    tintCss();
+    document.querySelectorAll('[data-mode]').forEach(b => {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === name));
+    });
+    if (name === 'legacy') setDeco('full');
+    else if (name === 'full') setDeco('weak');
+    else setDeco('off');
+    scheduleApply(0);
+  }
+
+  function setBg(id) {
+    if (id === 'W' && !(window.WALLPAPER && window.WALLPAPER.get())) id = 'A';
+    if (!['A', 'B', 'C', 'D', 'E', 'W'].includes(id)) id = 'A';
+    lastBg = id;
+    stage.dataset.bg = id;
+    stage.dataset.ink = id === 'A' ? 'dark' : id === 'D' ? 'mixed' : 'light';
+    drawBg();
+    document.querySelectorAll('[data-bg]').forEach(b => {
+      b.setAttribute('aria-pressed', String(b.dataset.bg === id));
+    });
+    updateReadout();
+  }
+
+  function setDeco(mode) {
+    if (!['full', 'weak', 'off'].includes(mode)) mode = 'weak';
+    stage.dataset.deco = mode;
+    document.querySelectorAll('[data-deco]').forEach(b => {
+      b.setAttribute('aria-pressed', String(b.dataset.deco === mode));
+    });
+  }
+
+  function drawBg() {
+    const w = Math.max(2, stage.clientWidth), h = Math.max(2, stage.clientHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    window.__bgPaint(lastBg, bgCanvas, w, h, dpr);
+    applyInk();
+  }
+
+  /* Text ink is chosen per element from the backdrop, never from the glass optics. */
+  function applyInk() {
+    const sr = stage.getBoundingClientRect();
+    const ctx = bgCanvas.getContext('2d');
+    const cw = bgCanvas.width, ch = bgCanvas.height;
+    for (const el of stage.querySelectorAll('.lg')) {
+      el.classList.remove('ink-dark', 'ink-light', 'ink-mixed');
+      if (lastBg === 'D' || lastBg === 'E') { el.classList.add('ink-light'); continue; }
+      const r = el.getBoundingClientRect();
+      const x = Math.round(((r.left + r.width / 2 - sr.left) / sr.width) * cw);
+      const y = Math.round(((r.top + r.height / 2 - sr.top) / sr.height) * ch);
+      let lum = 0.5;
+      try {
+        const d = ctx.getImageData(Math.max(0, Math.min(cw - 1, x)), Math.max(0, Math.min(ch - 1, y)), 1, 1).data;
+        lum = (0.2126 * d[0] + 0.7152 * d[1] + 0.0722 * d[2]) / 255;
+      } catch (e) {}
+      el.classList.add(lum > 0.62 ? 'ink-dark' : 'ink-light');
+    }
+  }
+
+  function scheduleApply(delay) {
+    clearTimeout(applyTimer);
+    applyTimer = setTimeout(applyNow, typeof delay === 'number' ? delay : 60);
+  }
+
+  function applyNow() {
+    clearTimeout(applyTimer);
+    applyTimer = 0;
+    const opts = engineOpts();
+    if (window.Hyalite && window.Hyalite.supported()) {
+      window.Hyalite.setOpts(opts).then(updateReadout);
+    }
+    tintCss();
+    updateOutputs();
+  }
+
+  function updateReadout() {
+    const info = window.Hyalite && window.Hyalite.info ? window.Hyalite.info() : null;
+    const bevelRatio = current.bevelRatio;
+    const bevelPx = (size) => Math.min(bevelRatio * size, current.bevelCap || 42, size / 2 - 1);
+    const bodyPx = (size) => Math.min(current.bodyRefraction * size, current.bodyCap || 16);
+    const lines = [];
+    lines.push('renderer : ' + (window.Hyalite && window.Hyalite.supported() ? 'SVG backdrop-filter (Chromium)' : 'CSS fallback / opaque'));
+    lines.push('engine   : Hyalite ' + (window.Hyalite ? window.Hyalite.version : '—'));
+    lines.push('mode     : ' + preset + (low ? ' + low-power' : ''));
+    lines.push('background: ' + lastBg + '   deco: ' + stage.dataset.deco);
+    lines.push('bevel    : ' + bevelPx(52).toFixed(1) + ' / ' + bevelPx(64).toFixed(1) + ' / ' + bevelPx(340).toFixed(1) + ' px');
+    lines.push('body     : ' + bodyPx(52).toFixed(1) + ' / ' + bodyPx(64).toFixed(1) + ' / ' + bodyPx(340).toFixed(1) + ' px');
+    lines.push('tint     : ' + current.tint.toFixed(3) + '   blur: ' + current.blur.toFixed(2));
+    lines.push('edge blur: ' + (low ? 0 : current.postBlur).toFixed(2) + 'px (center 0)   dispersion: ' + (low ? 0 : current.dispersion).toFixed(2) + 'px (center 0)');
+    lines.push('spec     : ' + current.specularLine.toFixed(2) + ' / ' + current.specularWidth.toFixed(1) + 'px / sharp ' + Math.round(current.specularSharp));
+    lines.push('shade    : ' + current.shadeAbsorption.toFixed(2) + ' / ' + current.shadeWidthPx.toFixed(1) + 'px / pow ' + current.shadePower.toFixed(1) + ' / max ' + current.shadeMax.toFixed(2));
+    lines.push('quality  : ' + current.quality.toFixed(2) + '   edgePinch: ' + current.edgePinch.toFixed(2));
+    lines.push('caps     : bevel ' + (current.bevelCap || 42) + 'px / body ' + (current.bodyCap || 20) + 'px / thickness ' + (current.thicknessCap || 100) + 'px');
+    if (info) {
+      lines.push('last map : ' + info.mapSize[0] + '×' + info.mapSize[1] + '  ' + (info.twoPass ? 'two-pass' : 'single-pass'));
+      lines.push('light map: ' + (info.lightSize ? info.lightSize[0] + '×' + info.lightSize[1] : '—') + '  scale ' + (info.lightScale ? info.lightScale.toFixed(2) : '—'));
+      lines.push('maxD     : ' + info.maxDisplacement.toFixed(2) + ' px   bevel: ' + info.bevel.toFixed(1) + ' px');
+      lines.push('body px  : ' + info.body.toFixed(2) + '   thickness: ' + (info.thickness || 0).toFixed(1));
+    }
+    readout.textContent = lines.join('\n');
+  }
+
+  function setLow(on) {
+    low = !!on;
+    body.classList.toggle('low', low);
+    document.getElementById('lowToggle').setAttribute('aria-pressed', String(low));
+    scheduleApply(0);
+  }
+
+  function setAblation(kind) {
+    current = { ...current };
+    if (kind === 'postBlur') current.postBlur = 0;
+    else if (kind === 'dispersion') current.dispersion = 0;
+    else if (kind === 'specular') current.specularLine = 0;
+    else if (kind === 'shade') { current.shadeAbsorption = 0; current.shade = 0; }
+    else if (kind === 'all') { current = { ...DEFAULTS }; }
+    preset = kind === 'all' ? 'full' : 'custom';
+    writeControls(current);
+    tintCss();
+    document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(kind === 'all' && b.dataset.mode === 'full')));
+    scheduleApply(0);
+  }
+
+  function setClean(on) {
+    body.classList.toggle('clean', !!on);
+    document.getElementById('cleanToggle').setAttribute('aria-pressed', String(!!on));
+    setTimeout(drawBg, 30);
+    setTimeout(drawBg, 220);
+  }
+
+  function resetAll() {
+    setMode('full');
+    setBg('A');
+    setDeco('weak');
+    setLow(false);
+    body.classList.remove('reduced-transparency');
+    resetPositions();
+  }
+
+  function resetPositions() {
+    for (const id of ['pillWrap', 'barWrap', 'panelWrap']) {
+      const el = document.getElementById(id);
+      el.style.left = '';
+      el.style.top = '';
+      el.style.transform = '';
+    }
+  }
+
+  function initUI() {
+    document.addEventListener('keydown', (e) => {
+      if (body.classList.contains('clean') && (e.key === 'Escape' || e.key.toLowerCase() === 'h')) {
+        e.preventDefault();
+        setClean(false);
+      }
+    });
+    document.querySelectorAll('[data-mode]').forEach(btn => {
+      btn.addEventListener('click', () => setMode(btn.dataset.mode));
+    });
+    document.querySelectorAll('[data-bg]').forEach(btn => {
+      btn.addEventListener('click', () => setBg(btn.dataset.bg));
+    });
+    document.querySelectorAll('[data-deco]').forEach(btn => {
+      btn.addEventListener('click', () => setDeco(btn.dataset.deco));
+    });
+    for (const id of FIELDS) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      el.addEventListener('input', () => {
+        readControls();
+        updateOutputs();
+        preset = 'custom';
+        document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+        tintCss();
+        scheduleApply(70);
+      });
+      el.addEventListener('change', () => {
+        readControls();
+        updateOutputs();
+        tintCss();
+        scheduleApply(20);
+      });
+    }
+    document.querySelectorAll('[data-ablate]').forEach(btn => {
+      btn.addEventListener('click', () => setAblation(btn.dataset.ablate));
+    });
+    document.getElementById('lowToggle').addEventListener('click', () => setLow(!low));
+    document.getElementById('cleanToggle').addEventListener('click', () => setClean(!body.classList.contains('clean')));
+    document.getElementById('dragToggle').addEventListener('click', () => {
+      const on = body.classList.toggle('drag');
+      document.getElementById('dragToggle').setAttribute('aria-pressed', String(on));
+    });
+    document.getElementById('focusTest').addEventListener('click', () => {
+      const pill = document.getElementById('pill');
+      pill.focus({ preventScroll: true });
+      setTimeout(() => {
+        if (!pill.matches(':focus-visible')) pill.classList.add('show-focus');
+      }, 30);
+    });
+    document.getElementById('pill').addEventListener('blur', () => {
+      document.getElementById('pill').classList.remove('show-focus');
+    });
+    document.getElementById('reset').addEventListener('click', resetAll);
+    document.getElementById('copyParams').addEventListener('click', async () => {
+      const txt = JSON.stringify(engineOpts(), null, 2);
+      try { await navigator.clipboard.writeText(txt); readout.textContent = '参数已复制到剪贴板\n' + txt; }
+      catch (e) { readout.textContent = '复制失败，参数如下\n' + txt; }
+    });
+    document.getElementById('rtToggle').addEventListener('click', () => {
+      const on = body.classList.toggle('reduced-transparency');
+      document.getElementById('rtToggle').setAttribute('aria-pressed', String(on));
+      statusText.textContent = on ? 'OPAQUE FALLBACK' : (window.Hyalite && window.Hyalite.supported() ? 'REAL REFRACTION · SVG' : 'FALLBACK · NO URL FILTER');
+      statusEl.classList.toggle('bad', on || !(window.Hyalite && window.Hyalite.supported()));
+    });
+
+    /* drag proof: moving the element must keep refraction aligned with the backdrop */
+    for (const wrap of document.querySelectorAll('.glass-wrap')) {
+      wrap.addEventListener('pointerdown', (e) => {
+        if (!body.classList.contains('drag')) return;
+        const sr = stage.getBoundingClientRect();
+        const r = wrap.getBoundingClientRect();
+        drag = { wrap, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, h: r.height, sr };
+        wrap.style.left = (r.left - sr.left) + 'px';
+        wrap.style.top = (r.top - sr.top) + 'px';
+        wrap.style.transform = 'none';
+        wrap.setPointerCapture && wrap.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      wrap.addEventListener('pointermove', (e) => {
+        if (!drag || drag.wrap !== wrap) return;
+        const x = clamp(e.clientX - drag.sr.left - drag.dx, 8, stage.clientWidth - drag.w - 8);
+        const y = clamp(e.clientY - drag.sr.top - drag.dy, 8, stage.clientHeight - drag.h - 8);
+        wrap.style.left = x + 'px';
+        wrap.style.top = y + 'px';
+      });
+      const end = () => { drag = null; };
+      wrap.addEventListener('pointerup', end);
+      wrap.addEventListener('pointercancel', end);
+    }
+  }
+
+  function initStatus() {
+    const supported = !!(window.Hyalite && window.Hyalite.supported());
+    statusEl.classList.toggle('bad', !supported);
+    statusText.textContent = supported ? 'REAL REFRACTION · SVG' : 'FALLBACK · NO URL FILTER';
+    if (!supported) {
+      body.classList.add('no-refraction');
+      document.getElementById('stageNote').innerHTML =
+        '<b>当前浏览器不支持真实折射</b> · 已明确切换为不透明降级；这不是参考图效果。请用 Chromium 打开本页。';
+    }
+    if (window.matchMedia && matchMedia('(prefers-reduced-transparency: reduce)').matches) {
+      body.classList.add('reduced-transparency');
+    }
+  }
+
+  function boot() {
+    const mode = query.get('mode');
+    const bg = query.get('bg');
+    const deco = query.get('deco');
+    const clean = query.get('clean');
+    const lowParam = query.get('low');
+    const panel = query.get('panel');
+    const rt = query.get('rt');
+    const ablate = query.get('ablate');
+
+    initUI();
+    setBg(bg || 'A');
+    setDeco(deco || 'weak');
+    if (mode && PRESETS[mode]) {
+      current = { ...PRESETS[mode] };
+      preset = mode;
+      writeControls(current);
+      if (mode === 'legacy') setDeco('full');
+      else if (mode === 'full') setDeco('weak');
+      else setDeco('off');
+    } else {
+      current = { ...DEFAULTS };
+      writeControls(current);
+    }
+    tintCss();
+    if (clean === '1') setClean(true);
+    if (panel === '1') setClean(false);
+    if (rt === '1') body.classList.add('reduced-transparency');
+    initStatus();
+    if (lowParam === '1') { low = true; body.classList.add('low'); document.getElementById('lowToggle').setAttribute('aria-pressed', 'true'); }
+    if (ablate) setAblation(ablate);
+
+    drawBg();
+    const opts = engineOpts();
+    if (window.Hyalite) window.Hyalite.watch(stage, '.lg', opts);
+    setTimeout(() => { updateReadout(); }, 120);
+    setTimeout(() => { updateReadout(); }, 500);
+
+    const ro = new ResizeObserver(() => {
+      clearTimeout(ro._timer);
+      ro._timer = setTimeout(drawBg, 120);
+    });
+    ro.observe(stage);
+
+    window.__lab = {
+      ready: true,
+      setMode,
+      setBg,
+      setDeco,
+      setLow,
+      setAblation,
+      setClean,
+      setWallpaper: (uri) => window.__setWallpaper(uri),
+      resetAll,
+      getInfo: () => window.Hyalite && window.Hyalite.info(),
+      getOpts: () => engineOpts(),
+      supported: () => !!(window.Hyalite && window.Hyalite.supported()),
+      focusPill: () => document.getElementById('pill').focus({ preventScroll: true })
+    };
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+
+</script>
+</body>
+</html>
